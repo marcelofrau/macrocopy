@@ -7,7 +7,7 @@
 use crate::app::{FlasherMode, MacrocopyApp};
 use crate::assets::{icon_img, papirus_file_icon};
 use crate::views::tools_tab::render_drive_column;
-use crate::widgets::anim::animate_pulse_glow;
+use crate::widgets::anim::{animate_pulse_glow, render_dropzone_hero};
 use crate::widgets::checkbox::render_checkbox;
 use crate::widgets::throughput_chart::render_throughput_chart;
 
@@ -43,7 +43,12 @@ pub fn render_checksums_workspace(
                     this.open_source_picker_for_checksums(cx);
                 }
             }))
-            .child(icon_img("checksums", 48.0))
+            .child(render_dropzone_hero(
+                "checksums",
+                theme.accent_teal,
+                theme.accent_teal_soft,
+                "chk-empty-sonar",
+            ))
             .child(
                 div()
                     .text_sm()

@@ -4,6 +4,7 @@
 //! and IOPS on any mounted drive or directory, streaming live speed telemetry and automatically
 //! removing its temporary test file on completion or cancellation.
 
+use crate::job::resolve_writable_dir_on_volume;
 use crate::{MacrocopyError, Result};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -94,19 +95,18 @@ pub fn run_drive_benchmark<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    if !target_dir.exists() {
-        return Err(MacrocopyError::InvalidPath(format!(
-            "Target directory does not exist: {}",
-            target_dir.display()
-        )));
-    }
+    let work_dir = resolve_writable_dir_on_volume(target_dir)?;
 
     let aligned_bytes = (test_bytes / (1024 * 1024)).max(2) * (1024 * 1024);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0x9001);
-    let bench_file = target_dir.join(format!(".macrocopy_bench_{}.tmp", stamp & 0xFFFF));
+    let bench_file = work_dir.join(format!(
+        "macrocopy_bench_{}_{}.bin",
+        std::process::id(),
+        stamp & 0xFFFF
+    ));
 
     let overall_start = Instant::now();
     let res = run_stages(&bench_file, aligned_bytes, cancel, &mut on_progress);
@@ -129,6 +129,15 @@ where
 {
     let mut metrics = BenchmarkMetrics::default();
 
+    // Keep a single read+write handle open across all 6 stages so AV scanners cannot
+    // transiently lock the temp file between close/reopen on Windows.
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(true)
+        .open(bench_file)?;
+
     // Pre-fill pseudorandom buffer so storage controllers cannot compress zeros
     let mut buf_1m = vec![0u8; 1024 * 1024];
     let mut seed = 0x1234_5678_9ABC_DEF0u64;
@@ -141,7 +150,7 @@ where
 
     // 1. SEQ1M Write
     metrics.seq1m_write_mbps = bench_seq_write(
-        bench_file,
+        &mut file,
         total_bytes,
         &buf_1m,
         BenchmarkStage::Seq1MWrite,
@@ -152,7 +161,7 @@ where
 
     // 2. SEQ1M Read
     metrics.seq1m_read_mbps = bench_seq_read(
-        bench_file,
+        &mut file,
         total_bytes,
         1024 * 1024,
         BenchmarkStage::Seq1MRead,
@@ -163,7 +172,7 @@ where
 
     // 3. SEQ128K Write
     metrics.seq128k_write_mbps = bench_seq_write(
-        bench_file,
+        &mut file,
         total_bytes,
         &buf_1m[..128 * 1024],
         BenchmarkStage::Seq128KWrite,
@@ -174,7 +183,7 @@ where
 
     // 4. SEQ128K Read
     metrics.seq128k_read_mbps = bench_seq_read(
-        bench_file,
+        &mut file,
         total_bytes,
         128 * 1024,
         BenchmarkStage::Seq128KRead,
@@ -186,7 +195,7 @@ where
     // 5. RND4K Write (capped at 4096 random I/Os so even HDDs finish swiftly)
     let rnd_ops = ((total_bytes / 4096) as usize).clamp(512, 4096);
     let (w_mbps, w_iops) = bench_rnd4k(
-        bench_file,
+        &mut file,
         total_bytes,
         rnd_ops,
         true,
@@ -201,7 +210,7 @@ where
 
     // 6. RND4K Read
     let (r_mbps, r_iops) = bench_rnd4k(
-        bench_file,
+        &mut file,
         total_bytes,
         rnd_ops,
         false,
@@ -218,7 +227,7 @@ where
 }
 
 fn bench_seq_write<F>(
-    path: &Path,
+    f: &mut File,
     total_bytes: u64,
     block: &[u8],
     stage: BenchmarkStage,
@@ -229,11 +238,7 @@ fn bench_seq_write<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    let mut f = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(path)?;
+    f.seek(SeekFrom::Start(0))?;
     let start = Instant::now();
     let mut last_emit = Instant::now();
     let mut done = 0u64;
@@ -270,7 +275,7 @@ where
 }
 
 fn bench_seq_read<F>(
-    path: &Path,
+    f: &mut File,
     total_bytes: u64,
     block_size: usize,
     stage: BenchmarkStage,
@@ -281,7 +286,7 @@ fn bench_seq_read<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    let mut f = File::open(path)?;
+    f.seek(SeekFrom::Start(0))?;
     let mut buf = vec![0u8; block_size];
     let start = Instant::now();
     let mut last_emit = Instant::now();
@@ -321,7 +326,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 fn bench_rnd4k<F>(
-    path: &Path,
+    f: &mut File,
     total_bytes: u64,
     ops: usize,
     is_write: bool,
@@ -334,7 +339,6 @@ fn bench_rnd4k<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    let mut f = OpenOptions::new().read(true).write(is_write).open(path)?;
     let total_pages = (total_bytes / 4096).max(1);
     let mut read_buf = [0u8; 4096];
     let mut rng = 0xBEEF_CAFE_7711_4209u64;
@@ -401,5 +405,18 @@ mod tests {
         assert!(metrics.rnd4k_write_iops > 0.0);
         assert!(metrics.rnd4k_read_iops > 0.0);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn benchmark_handles_os_root_without_admin() {
+        let root = if cfg!(windows) {
+            Path::new(r"C:\")
+        } else {
+            Path::new("/")
+        };
+        let cancel = AtomicBool::new(false);
+        let metrics = run_drive_benchmark(root, 4 * 1024 * 1024, &cancel, |_| {}).unwrap();
+        assert!(metrics.seq1m_write_mbps > 0.0);
+        assert!(metrics.seq1m_read_mbps > 0.0);
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::app::{MacrocopyApp, QueueFilter};
 use crate::assets::{icon_img, papirus_file_icon};
-use crate::widgets::anim::{animate_gentle_float, animate_pulse_glow};
+use crate::widgets::anim::render_dropzone_hero;
 use crate::widgets::checkbox::render_checkbox;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, uniform_list};
 use macrocopy_core::planner::{ItemStatus, PlannedAction};
@@ -208,28 +208,11 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                     this.open_source_picker(cx);
                 }
             }))
-            .child(animate_gentle_float(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(76.0))
-                    .h(px(76.0))
-                    .rounded_full()
-                    .bg(theme.accent_teal_soft)
-                    .border_1()
-                    .border_color(theme.border_accent)
-                    .child(animate_pulse_glow(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon_img("target", 44.0)),
-                        "empty-queue-glow",
-                        2400,
-                        0.82,
-                    )),
-                "empty-queue-float",
+            .child(render_dropzone_hero(
+                "target",
+                theme.accent_teal,
+                theme.accent_teal_soft,
+                "empty-queue-sonar",
             ))
             .child(
                 div()

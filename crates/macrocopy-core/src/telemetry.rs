@@ -156,6 +156,10 @@ impl SpeedHistory {
         &self.samples_mbps
     }
 
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
     pub fn scale_max_mbps(&self) -> f32 {
         let recent_max = self.samples_mbps.iter().copied().fold(0.0f32, f32::max);
         (recent_max * 1.15).max(5.0)

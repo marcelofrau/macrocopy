@@ -7,6 +7,7 @@
 //! - Reads back every block and verifies exact cryptographic equality
 //! - Automatically cleans up all temporary test files on completion or cancellation
 
+use crate::job::resolve_writable_dir_on_volume;
 use crate::{MacrocopyError, Result};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -67,12 +68,7 @@ pub fn run_flash_capacity_test<F>(
 where
     F: FnMut(FlashTestProgress),
 {
-    if !target_dir.exists() {
-        return Err(MacrocopyError::InvalidPath(format!(
-            "Target path does not exist: {}",
-            target_dir.display()
-        )));
-    }
+    let work_dir = resolve_writable_dir_on_volume(target_dir)?;
 
     let total_blocks = (test_bytes / BLOCK_SIZE as u64).max(1);
     let aligned_target = total_blocks * BLOCK_SIZE as u64;
@@ -81,7 +77,11 @@ where
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0x4271_8819_2026);
 
-    let test_folder = target_dir.join(format!(".macrocopy_flashtest_{}", nonce & 0xFFFF));
+    let test_folder = work_dir.join(format!(
+        "macrocopy_flashtest_{}_{}",
+        std::process::id(),
+        nonce & 0xFFFF
+    ));
     std::fs::create_dir_all(&test_folder)?;
 
     let overall_start = Instant::now();

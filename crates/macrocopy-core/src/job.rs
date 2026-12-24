@@ -477,8 +477,60 @@ pub fn target_volume_key(path: &Path) -> String {
     clean.to_ascii_uppercase()
 }
 
+/// Finds a writable directory guaranteed to reside on the same physical/logical volume as `target_dir`.
+///
+/// OS root directories (`C:\` on Windows, `/` on Linux/macOS) reject direct file creation for
+/// non-elevated users, whereas user temp/home folders on that same volume are writable.
+pub fn resolve_writable_dir_on_volume(target_dir: &Path) -> crate::Result<PathBuf> {
+    if !target_dir.exists() {
+        return Err(crate::MacrocopyError::InvalidPath(format!(
+            "Target directory does not exist: {}",
+            target_dir.display()
+        )));
+    }
+    if is_dir_writable(target_dir) {
+        return Ok(target_dir.to_path_buf());
+    }
+
+    let wanted_vol = target_volume_key(target_dir);
+    let mut candidates: Vec<PathBuf> = vec![std::env::temp_dir()];
+    if let Some(cache) = dirs::cache_dir() {
+        candidates.push(cache);
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home);
+    }
+    #[cfg(windows)]
+    {
+        candidates.push(target_dir.join("Temp"));
+        candidates.push(target_dir.join("Users").join("Public"));
+    }
+
+    for cand in candidates {
+        if cand.exists() && target_volume_key(&cand) == wanted_vol && is_dir_writable(&cand) {
+            return Ok(cand);
+        }
+    }
+
+    Err(crate::MacrocopyError::Io(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!(
+            "Access denied writing to '{}' (no writable user folder found on volume {wanted_vol}). Run as Administrator or select another drive.",
+            target_dir.display()
+        ),
+    )))
+}
+
 fn is_dir_writable(dir: &Path) -> bool {
-    let probe = dir.join(".macrocopy_write_probe");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let probe = dir.join(format!(
+        "macrocopy_probe_{}_{}.tmp",
+        std::process::id(),
+        stamp & 0xFFFF
+    ));
     if std::fs::File::create(&probe).is_ok() {
         let _ = std::fs::remove_file(&probe);
         true

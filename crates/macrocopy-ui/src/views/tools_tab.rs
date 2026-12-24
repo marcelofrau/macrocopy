@@ -5,7 +5,7 @@
 
 use crate::app::MacrocopyApp;
 use crate::assets::{icon_img, papirus_file_icon};
-use crate::widgets::anim::{animate_gentle_float, animate_pulse_glow};
+use crate::widgets::anim::{animate_pulse_glow, render_dropzone_hero};
 use crate::widgets::checkbox::render_checkbox;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, SharedString,
@@ -301,28 +301,11 @@ pub fn render_fast_delete_workspace(
                     this.open_source_picker_for_delete(cx);
                 }
             }))
-            .child(animate_gentle_float(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(76.0))
-                    .h(px(76.0))
-                    .rounded_full()
-                    .bg(gpui::rgba(0xf8717122))
-                    .border_1()
-                    .border_color(theme.accent_red)
-                    .child(animate_pulse_glow(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon_img("fast-delete", 44.0)),
-                        "fd-empty-glow",
-                        2200,
-                        0.82,
-                    )),
-                "fd-empty-float",
+            .child(render_dropzone_hero(
+                "fast-delete",
+                theme.accent_red,
+                gpui::rgba(0xf8717122),
+                "fd-empty-sonar",
             ))
             .child(
                 div()
