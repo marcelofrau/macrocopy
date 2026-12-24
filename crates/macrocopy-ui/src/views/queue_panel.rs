@@ -13,7 +13,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
     let visible_indices = app.filtered_queue_indices();
     let visible_count = visible_indices.len();
     let error_count = app.error_count();
-    let is_running = app.active_handle.is_some();
+    let is_running = app.is_active_job_running();
 
     let toolbar = div()
         .flex()

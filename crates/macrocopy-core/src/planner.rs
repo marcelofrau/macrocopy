@@ -3,11 +3,12 @@
 use crate::job::{ConflictPolicy, TransferMode};
 use crate::{MacrocopyError, Result};
 use jwalk::WalkDir;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlannedAction {
     Copy,
     Move,
@@ -32,7 +33,7 @@ impl PlannedAction {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ItemStatus {
     Pending,
     Copying {
@@ -81,7 +82,7 @@ impl ItemStatus {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueueItem {
     pub id: u64,
     pub source: PathBuf,

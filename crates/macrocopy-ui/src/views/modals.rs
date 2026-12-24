@@ -1,11 +1,11 @@
 //! Modal dialogs: Interactive Conflict Resolver, Post-Copy Countdown Banner,
 //! and the flagship About Macrocopy dialog (with GPL-3.0 Legal Notice).
 
-use crate::app::{MacrocopyApp, PendingConflict, TreeRowKind};
+use crate::app::{MacrocopyApp, PendingConflict, PendingParallelPrompt, TreeRowKind};
 use crate::assets::{branding_img, icon_img};
 use crate::theme::Theme;
 use crate::widgets::about_demo::{AboutEffectMode, render_about_marquee};
-use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card};
+use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card, animate_pulse_glow};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, MouseButton,
@@ -284,6 +284,176 @@ pub fn render_conflict_modal(
             )),
         "conflict",
         conflict.item_id,
+        false,
+    )
+    .into_any_element()
+}
+
+pub fn render_parallel_prompt_modal(
+    prompt: PendingParallelPrompt,
+    seq: u64,
+    theme: Theme,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    animate_modal_backdrop(
+        div()
+            .id("parallel-prompt-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x040b12d4))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(animate_modal_card(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(540.0))
+                    .rounded_xl()
+                    .bg(theme.bg_panel)
+                    .border_1()
+                    .border_color(theme.accent_amber)
+                    .shadow_lg()
+                    .p_5()
+                    .gap_4()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(icon_img("error", 32.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.text_primary)
+                                            .child("Different Target Drive Detected"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.accent_amber)
+                                            .child("Parallel execution is NOT recommended"),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .p_3()
+                            .rounded_md()
+                            .bg(theme.bg_app)
+                            .border_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .text_color(theme.text_secondary)
+                            .child(SharedString::from(format!(
+                                "A transfer is already running on drive {}, while \"{}\" targets a different drive ({}).",
+                                prompt.active_drive, prompt.job_label, prompt.target_drive
+                            )))
+                            .child(
+                                "Running two queues in parallel can increase CPU, bus, and source-disk contention. Enqueueing sequentially is safer and recommended.",
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("parallel-cancel-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_3p5()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.bg_card)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .text_sm()
+                                    .text_color(theme.text_secondary)
+                                    .hover(|s| {
+                                        s.bg(theme.bg_hover).text_color(theme.text_primary)
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.pending_parallel_prompt = None;
+                                        cx.notify();
+                                    }))
+                                    .child(icon_img("close", 20.0))
+                                    .child("Cancel"),
+                            )
+                            .child(
+                                div()
+                                    .id("parallel-run-anyway-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.bg_card)
+                                    .border_1()
+                                    .border_color(theme.accent_amber)
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.accent_amber)
+                                    .hover(|s| s.bg(theme.bg_hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.resolve_parallel_prompt(true, cx);
+                                    }))
+                                    .child(icon_img("play", 20.0))
+                                    .child("Run in Parallel"),
+                            )
+                            .child(
+                                div()
+                                    .id("parallel-enqueue-rec-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_5()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.grad_teal())
+                                    .border_1()
+                                    .border_color(theme.accent_teal)
+                                    .shadow_sm()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.bg_app)
+                                    .hover(|s| s.opacity(0.92))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.resolve_parallel_prompt(false, cx);
+                                    }))
+                                    .child(icon_img("done", 22.0))
+                                    .child("Enqueue (Recommended)"),
+                            ),
+                    ),
+                "parallel-prompt",
+                seq,
+                false,
+            )),
+        "parallel-prompt",
+        seq,
         false,
     )
     .into_any_element()
@@ -1425,6 +1595,117 @@ pub fn render_global_settings_modal(
                                                     .child(tr.preserve_mtime_desc()),
                                             ),
                                     )
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
+                                "History & Reset",
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .id("gs-clear-processed-btn")
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_3()
+                                            .py_1p5()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_card)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.text_primary)
+                                            .hover(|s| {
+                                                s.bg(theme.bg_hover).border_color(theme.accent_teal)
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.clear_processed_jobs(cx);
+                                            }))
+                                            .child(icon_img("clear", 20.0))
+                                            .child("Clear Processed Queues"),
+                                    )
+                                    .when(!app.reset_armed, |el| {
+                                        el.child(
+                                            div()
+                                                .id("gs-arm-reset-btn")
+                                                .flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .px_3()
+                                                .py_1p5()
+                                                .rounded_md()
+                                                .cursor_pointer()
+                                                .bg(theme.bg_card)
+                                                .border_1()
+                                                .border_color(theme.accent_red)
+                                                .text_xs()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(theme.accent_red)
+                                                .hover(|s| s.bg(theme.bg_hover))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.reset_armed = true;
+                                                    cx.notify();
+                                                }))
+                                                .child(icon_img("fast-delete", 20.0))
+                                                .child("Reset Application..."),
+                                        )
+                                    })
+                                    .when(app.reset_armed, |el| {
+                                        el.child(
+                                            div()
+                                                .id("gs-cancel-reset-btn")
+                                                .px_2p5()
+                                                .py_1p5()
+                                                .rounded_md()
+                                                .cursor_pointer()
+                                                .bg(theme.bg_card)
+                                                .border_1()
+                                                .border_color(theme.border)
+                                                .text_xs()
+                                                .text_color(theme.text_secondary)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.reset_armed = false;
+                                                    cx.notify();
+                                                }))
+                                                .child("Cancel"),
+                                        )
+                                        .child(
+                                            animate_pulse_glow(
+                                                div()
+                                                    .id("gs-confirm-reset-btn")
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .px_3()
+                                                    .py_1p5()
+                                                    .rounded_md()
+                                                    .cursor_pointer()
+                                                    .bg(theme.grad_red())
+                                                    .border_1()
+                                                    .border_color(theme.accent_red)
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(theme.titlebar_text)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.reset_application(cx);
+                                                    }))
+                                                    .child(icon_img("fast-delete", 20.0))
+                                                    .child("Delete Config & History"),
+                                                "gs-reset-pulse",
+                                                850,
+                                                0.78,
+                                            ),
+                                        )
+                                    })
                                     .into_any_element(),
                             )),
                     )

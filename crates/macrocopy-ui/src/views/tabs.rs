@@ -17,12 +17,10 @@ use std::time::Duration;
 
 pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
-    let is_running = app.active_handle.is_some();
-    let is_paused = app
-        .active_handle
-        .as_ref()
-        .map(|h| h.is_paused())
-        .unwrap_or(false);
+    let is_running = app.is_active_job_running();
+    let is_paused = is_running && app.is_active_job_paused();
+    let tel = app.active_job_telemetry();
+    let hist = app.active_job_speed_history();
     let active_stream = is_running && !is_paused;
     let log_count = app.activity_log.len();
 
@@ -40,37 +38,28 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
             [
                 (
                     "CURRENT",
-                    format_speed(app.telemetry.current_speed_bps),
+                    format_speed(tel.current_speed_bps),
                     theme.accent_teal,
                 ),
-                (
-                    "PEAK",
-                    format_speed(app.telemetry.peak_speed_bps),
-                    theme.accent_blue,
-                ),
+                ("PEAK", format_speed(tel.peak_speed_bps), theme.accent_blue),
                 (
                     "AVERAGE",
-                    format_speed(app.telemetry.avg_speed_bps),
+                    format_speed(tel.avg_speed_bps),
                     theme.text_primary,
                 ),
                 (
                     "ELAPSED",
-                    format_duration(app.telemetry.elapsed_secs),
+                    format_duration(tel.elapsed_secs),
                     theme.text_secondary,
                 ),
                 (
                     "ETA",
-                    app.telemetry
-                        .eta_secs
+                    tel.eta_secs
                         .map(format_duration)
                         .unwrap_or_else(|| "—".to_string()),
                     theme.text_secondary,
                 ),
-                (
-                    "MEDIA",
-                    app.telemetry.media_profile.clone(),
-                    theme.accent_amber,
-                ),
+                ("MEDIA", tel.media_profile.clone(), theme.accent_amber),
             ]
             .into_iter()
             .map(|(k, v, col)| {
@@ -254,12 +243,7 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .p_4()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(render_throughput_chart(
-                    &app.speed_history,
-                    170.0,
-                    active_stream,
-                    theme,
-                )),
+                .child(render_throughput_chart(hist, 170.0, active_stream, theme)),
         )
         .child(
             div()
@@ -634,7 +618,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             theme.text_primary
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.active_handle.is_none() {
+                            if !this.is_active_job_running() {
                                 this.options.conflict_policy = pol;
                                 this.replan_current_queue();
                                 this.persist_config();
@@ -677,7 +661,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             theme.text_primary
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.active_handle.is_none() {
+                            if !this.is_active_job_running() {
                                 this.options.hash_algorithm = algo;
                                 this.persist_config();
                                 cx.notify();

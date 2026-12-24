@@ -1,4 +1,5 @@
-//! TeraCopy-4-inspired Left Sidebar: Multi-Job Transfer Queue list.
+//! TeraCopy-4-inspired Left Sidebar: Persistent Multi-Job Transfer Queue History,
+//! Master Processing Controls (Play All / Pause All / Clean Done), and per-queue Play/Pause/Remove.
 
 use crate::app::MacrocopyApp;
 use crate::assets::icon_img;
@@ -13,6 +14,9 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
     let theme = app.theme();
     let tr = app.tr();
     let job_count = app.jobs.len();
+    let processed_count = app.processed_jobs_count();
+    let any_running = app.has_any_running_job();
+    let master_paused = app.master_queue_paused;
 
     let jobs_list = uniform_list(
         "jobs-sidebar-list",
@@ -20,31 +24,37 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
         cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
             let theme = this.theme();
             let tr = this.tr();
-            let total_jobs = this.jobs.len();
             let mut rows = Vec::with_capacity(range.len());
 
             for idx in range {
                 let Some(job) = this.jobs.get(idx) else {
                     continue;
                 };
+                let job_id = job.id;
                 let is_selected = idx == this.active_job_idx;
-                let is_running_this = this.running_job_id == Some(job.id);
+                let is_running_this = this.is_job_running(job_id);
+                let is_paused_this = this.is_job_paused(job_id);
                 let plan = summarize_plan(&job.queue);
 
                 let (phase, frac, files_label, bytes_label) = if is_running_this {
+                    let tel = this.job_telemetries.get(&job_id).unwrap_or(&this.telemetry);
                     (
-                        this.telemetry.phase,
-                        this.telemetry.overall_fraction(),
+                        tel.phase,
+                        tel.overall_fraction(),
                         format!(
                             "{}/{} {}",
-                            this.telemetry.files_done,
-                            this.telemetry.files_total.max(plan.enabled_files),
+                            tel.files_done,
+                            tel.files_total.max(plan.enabled_files),
                             tr.files_word(),
                         ),
-                        format_bytes(this.telemetry.bytes_total.max(plan.enabled_bytes)),
+                        format_bytes(tel.bytes_total.max(plan.enabled_bytes)),
                     )
                 } else {
-                    let f = if job.last_summary.is_some() && job.phase == TransferPhase::Completed {
+                    let f = if job.last_summary.is_some()
+                        && matches!(
+                            job.phase,
+                            TransferPhase::Completed | TransferPhase::CompletedWithErrors
+                        ) {
                         1.0
                     } else {
                         0.0
@@ -57,14 +67,19 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                     (job.phase, f, fl, format_bytes(plan.enabled_bytes))
                 };
 
-                let bar_color = match phase {
-                    TransferPhase::Running => theme.accent_teal,
-                    TransferPhase::Verifying | TransferPhase::Completed => theme.accent_green,
-                    TransferPhase::Paused | TransferPhase::AwaitingConflict => theme.accent_amber,
-                    TransferPhase::CompletedWithErrors | TransferPhase::Cancelled => {
-                        theme.accent_red
+                let (bar_color, badge_text, badge_col) = match phase {
+                    TransferPhase::Running => (theme.accent_teal, "RUN", theme.accent_teal),
+                    TransferPhase::Queued => (theme.accent_blue, "QUEUED", theme.accent_blue),
+                    TransferPhase::Verifying => (theme.accent_green, "HASH", theme.accent_green),
+                    TransferPhase::Completed => (theme.accent_green, "DONE", theme.accent_green),
+                    TransferPhase::Paused | TransferPhase::AwaitingConflict => {
+                        (theme.accent_amber, "PAUSED", theme.accent_amber)
                     }
-                    _ => theme.border,
+                    TransferPhase::CompletedWithErrors => {
+                        (theme.accent_red, "ERRORS", theme.accent_red)
+                    }
+                    TransferPhase::Cancelled => (theme.accent_red, "STOP", theme.accent_red),
+                    _ => (theme.border, "IDLE", theme.text_muted),
                 };
 
                 let target_short = job
@@ -80,8 +95,8 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                     _ => "sync",
                 };
 
-                let job_id = job.id;
-                let can_remove = total_jobs > 1 && !is_running_this;
+                let has_files = plan.enabled_files > 0;
+                let show_pause_icon = (is_running_this && !is_paused_this) || job.queued_to_run;
 
                 rows.push(
                     div()
@@ -90,7 +105,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .flex_col()
                         .justify_center()
                         .w_full()
-                        .h(px(88.0))
+                        .h(px(98.0))
                         .px_3()
                         .py_2()
                         .gap_1p5()
@@ -155,21 +170,69 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                                                 .child(job.created_label.clone()),
                                         ),
                                 )
-                                .when(can_remove, |el| {
-                                    el.child(
-                                        div()
-                                            .id(("rm-job", idx))
-                                            .px_1p5()
-                                            .rounded_sm()
-                                            .text_xs()
-                                            .text_color(theme.text_muted)
-                                            .hover(|s| s.text_color(theme.accent_red))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_job(job_id, cx);
-                                            }))
-                                            .child("×"),
-                                    )
-                                }),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .flex_shrink_0()
+                                        .when(has_files || is_running_this, |el| {
+                                            el.child(
+                                                div()
+                                                    .id(("job-play-pause", idx))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .w(px(22.0))
+                                                    .h(px(22.0))
+                                                    .rounded_sm()
+                                                    .cursor_pointer()
+                                                    .bg(theme.bg_card)
+                                                    .border_1()
+                                                    .border_color(theme.border)
+                                                    .hover(|s| {
+                                                        s.bg(theme.bg_hover)
+                                                            .border_color(theme.accent_teal)
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.toggle_job_play_pause(job_id, cx);
+                                                    }))
+                                                    .child(icon_img(
+                                                        if show_pause_icon {
+                                                            "pause"
+                                                        } else {
+                                                            "play"
+                                                        },
+                                                        14.0,
+                                                    )),
+                                            )
+                                        })
+                                        .when(!is_running_this, |el| {
+                                            el.child(
+                                                div()
+                                                    .id(("rm-job", idx))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .w(px(20.0))
+                                                    .h(px(22.0))
+                                                    .rounded_sm()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(theme.text_muted)
+                                                    .hover(|s| {
+                                                        s.bg(theme.bg_hover)
+                                                            .text_color(theme.accent_red)
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.remove_job(job_id, cx);
+                                                    }))
+                                                    .child("×"),
+                                            )
+                                        }),
+                                ),
                         )
                         .child(
                             div()
@@ -193,7 +256,23 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                                 .text_xs()
                                 .text_color(theme.text_secondary)
                                 .child(files_label)
-                                .child(bytes_label),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(bytes_label)
+                                        .child(
+                                            div()
+                                                .px_1()
+                                                .rounded_sm()
+                                                .bg(theme.bg_app)
+                                                .text_xs()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(badge_col)
+                                                .child(badge_text),
+                                        ),
+                                ),
                         )
                         .child(
                             div()
@@ -230,7 +309,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
     div()
         .flex()
         .flex_col()
-        .w(px(236.0))
+        .w(px(264.0))
         .flex_shrink_0()
         .h_full()
         .bg(theme.bg_panel)
@@ -238,7 +317,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
         .border_color(theme.border)
         .overflow_hidden()
         .child(
-            // Slim sidebar header with "+ New" queue button
+            // Sidebar header with "New" queue button
             div()
                 .flex()
                 .items_center()
@@ -274,8 +353,104 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.create_new_job(cx);
                         }))
-                        .child(icon_img("new-job", 22.0))
+                        .child(icon_img("new-job", 20.0))
                         .child(tr.new_btn()),
+                ),
+        )
+        .child(
+            // Master Queue Processing Controls (Play All / Pause All + Clean Processed History)
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(38.0))
+                .px_2p5()
+                .gap_1p5()
+                .bg(theme.bg_app)
+                .border_b_1()
+                .border_color(theme.border)
+                .child(div().flex().items_center().gap_1p5().child(
+                    if any_running && !master_paused {
+                        div()
+                            .id("master-pause-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .bg(theme.grad_amber())
+                            .border_1()
+                            .border_color(theme.accent_amber)
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.bg_app)
+                            .hover(|s| s.opacity(0.92))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.master_pause_all(cx);
+                            }))
+                            .child(icon_img("pause", 16.0))
+                            .child("Pause All")
+                            .into_any_element()
+                    } else {
+                        div()
+                            .id("master-play-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .bg(theme.grad_green())
+                            .border_1()
+                            .border_color(theme.accent_green)
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.bg_app)
+                            .hover(|s| s.opacity(0.92))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.master_play_all(cx);
+                            }))
+                            .child(icon_img("play", 16.0))
+                            .child(if master_paused {
+                                "Resume All"
+                            } else {
+                                "Run Queue"
+                            })
+                            .into_any_element()
+                    },
+                ))
+                .child(
+                    div()
+                        .id("clean-processed-jobs-btn")
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(theme.bg_panel)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_xs()
+                        .text_color(if processed_count > 0 {
+                            theme.text_secondary
+                        } else {
+                            theme.text_muted
+                        })
+                        .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.clear_processed_jobs(cx);
+                        }))
+                        .child(icon_img("clear", 16.0))
+                        .child(if processed_count > 0 {
+                            format!("Clean ({processed_count})")
+                        } else {
+                            "Clean".to_string()
+                        }),
                 ),
         )
         .child(

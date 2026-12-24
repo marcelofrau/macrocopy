@@ -178,6 +178,7 @@ impl Tr {
     pub fn phase_label(self, phase: TransferPhase) -> &'static str {
         match (self.0, phase) {
             (Language::English, TransferPhase::Idle) => "Ready",
+            (Language::English, TransferPhase::Queued) => "Queued",
             (Language::English, TransferPhase::Scanning) => "Scanning Sources",
             (Language::English, TransferPhase::Running) => "Transferring",
             (Language::English, TransferPhase::Verifying) => "Verifying Integrity",
@@ -187,6 +188,7 @@ impl Tr {
             (Language::English, TransferPhase::CompletedWithErrors) => "Completed With Errors",
             (Language::English, TransferPhase::Cancelled) => "Cancelled",
             (Language::Portuguese, TransferPhase::Idle) => "Pronto",
+            (Language::Portuguese, TransferPhase::Queued) => "Na Fila",
             (Language::Portuguese, TransferPhase::Scanning) => "Escaneando",
             (Language::Portuguese, TransferPhase::Running) => "Transferindo",
             (Language::Portuguese, TransferPhase::Verifying) => "Verificando Integridade",
@@ -196,6 +198,7 @@ impl Tr {
             (Language::Portuguese, TransferPhase::CompletedWithErrors) => "Concluído com Erros",
             (Language::Portuguese, TransferPhase::Cancelled) => "Cancelado",
             (Language::Spanish, TransferPhase::Idle) => "Listo",
+            (Language::Spanish, TransferPhase::Queued) => "En Cola",
             (Language::Spanish, TransferPhase::Scanning) => "Escaneando",
             (Language::Spanish, TransferPhase::Running) => "Transfiriendo",
             (Language::Spanish, TransferPhase::Verifying) => "Verificando Integridad",

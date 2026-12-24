@@ -24,8 +24,8 @@ use macrocopy_core::formatter::{
     ClusterSize, FilesystemType, FormatOptions, format_volume, validate_format_target,
 };
 use macrocopy_core::job::{
-    AppConfig, ConflictPolicy, HashAlgorithm, Language, PostCopyAction, ThemeMode, TransferMode,
-    TransferOptions,
+    AppConfig, ConflictPolicy, HashAlgorithm, JobHistoryStore, Language, PersistedJob,
+    PostCopyAction, ThemeMode, TransferMode, TransferOptions, target_volume_key,
 };
 use macrocopy_core::planner::{
     ItemStatus, PlannedAction, QueueItem, replan_items, scan_and_plan, summarize_plan,
@@ -178,6 +178,7 @@ pub struct ActivityLogEntry {
 
 #[derive(Debug, Clone)]
 pub struct PendingConflict {
+    pub job_id: u64,
     pub item_id: u64,
     pub source: PathBuf,
     pub destination: PathBuf,
@@ -186,7 +187,15 @@ pub struct PendingConflict {
     pub apply_to_all: bool,
 }
 
-/// Independent transfer queue entry displayed in the left Transfers sidebar.
+#[derive(Debug, Clone)]
+pub struct PendingParallelPrompt {
+    pub job_id: u64,
+    pub job_label: String,
+    pub active_drive: String,
+    pub target_drive: String,
+}
+
+/// Independent transfer queue entry displayed in the left Transfers sidebar & persisted to history.
 #[derive(Debug, Clone)]
 pub struct TransferJob {
     pub id: u64,
@@ -196,20 +205,22 @@ pub struct TransferJob {
     pub queue: Vec<QueueItem>,
     pub phase: TransferPhase,
     pub last_summary: Option<TransferSummary>,
+    pub queued_to_run: bool,
 }
 
 pub struct MacrocopyApp {
-    // Persistent portable config
+    // Persistent portable config & queue history
     pub config: AppConfig,
     pub config_path: PathBuf,
+    pub history_path: PathBuf,
     pub language: Language,
     pub theme_mode: ThemeMode,
 
-    // Left Transfers Queue Sidebar (multi-job support)
+    // Left Transfers Queue Sidebar (persistent multi-job history + sequential scheduler)
     pub jobs: Vec<TransferJob>,
     pub active_job_idx: usize,
     pub next_job_id: u64,
-    pub running_job_id: Option<u64>,
+    pub master_queue_paused: bool,
 
     // Decoupled browser state (shared by Source Picker popup & Target Picker popup)
     pub browser_dir: PathBuf,
@@ -234,12 +245,18 @@ pub struct MacrocopyApp {
     pub queue_filter: QueueFilter,
     pub next_item_id: u64,
 
-    // Live transfer engine session
-    pub active_handle: Option<TransferHandle>,
+    // Live transfer engine sessions (supports sequential queue + user-approved separate-drive parallel)
+    pub active_handles: HashMap<u64, TransferHandle>,
+    pub job_telemetries: HashMap<u64, TelemetrySnapshot>,
+    pub job_speed_histories: HashMap<u64, SpeedHistory>,
+    engine_poller_running: bool,
     pub telemetry: TelemetrySnapshot,
     pub speed_history: SpeedHistory,
+    pub show_inline_graph: bool,
     pub last_summary: Option<TransferSummary>,
     pub pending_conflict: Option<PendingConflict>,
+    pub pending_parallel_prompt: Option<PendingParallelPrompt>,
+    pub reset_armed: bool,
     pub status_banner: Option<String>,
     pub activity_log: Vec<ActivityLogEntry>,
 
@@ -322,15 +339,46 @@ impl MacrocopyApp {
             })
             .unwrap_or_else(|| initial_dir.clone());
 
-        let first_job = TransferJob {
-            id: 1,
-            created_label: format!("Transfer #1 • {}", current_time_hhmm()),
-            destination: initial_dest.clone(),
-            options: options.clone(),
-            queue: Vec::new(),
-            phase: TransferPhase::Idle,
-            last_summary: None,
-        };
+        let history_path = JobHistoryStore::resolve_history_path(&config_path);
+        let stored_history = JobHistoryStore::load_or_empty(&history_path);
+
+        let mut jobs: Vec<TransferJob> = stored_history
+            .jobs
+            .into_iter()
+            .map(|p| TransferJob {
+                id: p.id,
+                created_label: p.created_label,
+                destination: p.destination,
+                options: p.options,
+                queue: p.queue,
+                phase: p.phase,
+                last_summary: p.last_summary,
+                queued_to_run: p.queued_to_run,
+            })
+            .collect();
+
+        if jobs.is_empty() {
+            jobs.push(TransferJob {
+                id: 1,
+                created_label: format!("Transfer #1 • {}", current_time_hhmm()),
+                destination: initial_dest.clone(),
+                options: options.clone(),
+                queue: Vec::new(),
+                phase: TransferPhase::Idle,
+                last_summary: None,
+                queued_to_run: false,
+            });
+        }
+
+        let next_job_id = jobs.iter().map(|j| j.id).max().unwrap_or(0) + 1;
+        let next_item_id = jobs
+            .iter()
+            .flat_map(|j| j.queue.iter().map(|i| i.id))
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let active_job_idx = jobs.len().saturating_sub(1);
+        let active_job_snapshot = jobs[active_job_idx].clone();
 
         let default_tool_vol = volumes
             .iter()
@@ -340,12 +388,13 @@ impl MacrocopyApp {
         let mut app = Self {
             config,
             config_path,
+            history_path,
             language,
             theme_mode,
-            jobs: vec![first_job],
-            active_job_idx: 0,
-            next_job_id: 2,
-            running_job_id: None,
+            jobs,
+            active_job_idx,
+            next_job_id,
+            master_queue_paused: false,
             browser_dir: initial_dir,
             browser_entries: Vec::new(),
             browser_selected: HashSet::new(),
@@ -360,16 +409,25 @@ impl MacrocopyApp {
             browser_sort_asc: true,
             active_section: AppSection::Transfer,
             active_tab: MainTab::FileList,
-            destination: initial_dest,
-            options,
-            queue: Vec::new(),
+            destination: active_job_snapshot.destination,
+            options: active_job_snapshot.options,
+            queue: active_job_snapshot.queue,
             queue_filter: QueueFilter::All,
-            next_item_id: 1,
-            active_handle: None,
-            telemetry: TelemetrySnapshot::default(),
+            next_item_id,
+            active_handles: HashMap::new(),
+            job_telemetries: HashMap::new(),
+            job_speed_histories: HashMap::new(),
+            engine_poller_running: false,
+            telemetry: TelemetrySnapshot {
+                phase: active_job_snapshot.phase,
+                ..TelemetrySnapshot::default()
+            },
             speed_history: SpeedHistory::new(80),
-            last_summary: None,
+            show_inline_graph: false,
+            last_summary: active_job_snapshot.last_summary,
             pending_conflict: None,
+            pending_parallel_prompt: None,
+            reset_armed: false,
             status_banner: Some(Tr(language).slogan().to_string()),
             activity_log: Vec::new(),
             show_about: false,
@@ -535,6 +593,7 @@ impl MacrocopyApp {
             || self.show_source_picker
             || self.show_target_picker
             || self.pending_conflict.is_some()
+            || self.pending_parallel_prompt.is_some()
     }
 
     pub fn toggle_about(&mut self, cx: &mut Context<Self>) {
@@ -650,20 +709,68 @@ impl MacrocopyApp {
             .unwrap_or(0)
     }
 
+    pub fn has_any_running_job(&self) -> bool {
+        !self.active_handles.is_empty()
+    }
+
+    pub fn is_job_running(&self, job_id: u64) -> bool {
+        self.active_handles.contains_key(&job_id)
+    }
+
+    pub fn is_job_paused(&self, job_id: u64) -> bool {
+        self.active_handles
+            .get(&job_id)
+            .map(|h| h.is_paused())
+            .unwrap_or(false)
+    }
+
     pub fn is_active_job_running(&self) -> bool {
-        self.running_job_id == Some(self.active_job_id())
+        self.is_job_running(self.active_job_id())
+    }
+
+    pub fn is_active_job_paused(&self) -> bool {
+        self.is_job_paused(self.active_job_id())
+    }
+
+    pub fn active_job_telemetry(&self) -> &TelemetrySnapshot {
+        let aid = self.active_job_id();
+        self.job_telemetries.get(&aid).unwrap_or(&self.telemetry)
+    }
+
+    pub fn active_job_speed_history(&self) -> &SpeedHistory {
+        let aid = self.active_job_id();
+        self.job_speed_histories
+            .get(&aid)
+            .unwrap_or(&self.speed_history)
+    }
+
+    pub fn processed_jobs_count(&self) -> usize {
+        self.jobs
+            .iter()
+            .filter(|j| j.phase.is_processed() && !self.is_job_running(j.id))
+            .count()
+    }
+
+    pub fn queued_jobs_count(&self) -> usize {
+        self.jobs
+            .iter()
+            .filter(|j| j.queued_to_run && !self.is_job_running(j.id))
+            .count()
     }
 
     fn save_active_job_state(&mut self) {
+        let active_id = self.active_job_id();
+        let is_running = self.is_job_running(active_id);
         if let Some(job) = self.jobs.get_mut(self.active_job_idx) {
             job.destination = self.destination.clone();
             job.options = self.options.clone();
             job.queue = self.queue.clone();
             job.last_summary = self.last_summary.clone();
-            if self.running_job_id == Some(job.id) {
-                job.phase = self.telemetry.phase;
+            if is_running && let Some(tel) = self.job_telemetries.get(&active_id) {
+                job.phase = tel.phase;
             }
         }
+        self.persist_history();
     }
 
     fn load_active_job_state(&mut self) {
@@ -672,10 +779,41 @@ impl MacrocopyApp {
             self.options = job.options;
             self.queue = job.queue;
             self.last_summary = job.last_summary;
-            if self.running_job_id != Some(job.id) {
-                self.telemetry.phase = job.phase;
+            if let Some(tel) = self.job_telemetries.get(&job.id) {
+                self.telemetry = tel.clone();
+            } else {
+                self.telemetry = TelemetrySnapshot {
+                    phase: job.phase,
+                    ..TelemetrySnapshot::default()
+                };
+            }
+            if let Some(hist) = self.job_speed_histories.get(&job.id) {
+                self.speed_history = hist.clone();
+            } else {
+                self.speed_history.clear();
             }
         }
+    }
+
+    pub fn persist_history(&self) {
+        let store = JobHistoryStore {
+            version: 1,
+            jobs: self
+                .jobs
+                .iter()
+                .map(|j| PersistedJob {
+                    id: j.id,
+                    created_label: j.created_label.clone(),
+                    destination: j.destination.clone(),
+                    options: j.options.clone(),
+                    queue: j.queue.clone(),
+                    phase: j.phase,
+                    last_summary: j.last_summary.clone(),
+                    queued_to_run: j.queued_to_run,
+                })
+                .collect(),
+        };
+        let _ = store.save(&self.history_path);
     }
 
     pub fn create_new_job(&mut self, cx: &mut Context<Self>) {
@@ -690,11 +828,13 @@ impl MacrocopyApp {
             queue: Vec::new(),
             phase: TransferPhase::Idle,
             last_summary: None,
+            queued_to_run: false,
         };
         self.jobs.push(job);
         self.active_job_idx = self.jobs.len() - 1;
         self.load_active_job_state();
         self.active_tab = MainTab::FileList;
+        self.persist_history();
         self.status_banner = Some(format!("Created Transfer #{id}."));
         cx.notify();
     }
@@ -710,18 +850,131 @@ impl MacrocopyApp {
     }
 
     pub fn remove_job(&mut self, job_id: u64, cx: &mut Context<Self>) {
-        if self.jobs.len() <= 1 || self.running_job_id == Some(job_id) {
+        if self.is_job_running(job_id) {
             return;
         }
         self.save_active_job_state();
         let active_id = self.active_job_id();
         self.jobs.retain(|j| j.id != job_id);
+        self.job_telemetries.remove(&job_id);
+        self.job_speed_histories.remove(&job_id);
+        if self.jobs.is_empty() {
+            let id = self.next_job_id;
+            self.next_job_id += 1;
+            self.jobs.push(TransferJob {
+                id,
+                created_label: format!("Transfer #{id} • {}", current_time_hhmm()),
+                destination: self.destination.clone(),
+                options: self.config.default_options.clone(),
+                queue: Vec::new(),
+                phase: TransferPhase::Idle,
+                last_summary: None,
+                queued_to_run: false,
+            });
+        }
         self.active_job_idx = self
             .jobs
             .iter()
             .position(|j| j.id == active_id)
-            .unwrap_or(0);
+            .unwrap_or_else(|| self.jobs.len().saturating_sub(1));
         self.load_active_job_state();
+        self.persist_history();
+        cx.notify();
+    }
+
+    /// Removes all completed, completed-with-errors, or cancelled queues from history & sidebar.
+    pub fn clear_processed_jobs(&mut self, cx: &mut Context<Self>) {
+        self.save_active_job_state();
+        let active_id = self.active_job_id();
+        let before = self.jobs.len();
+        let running_ids: HashSet<u64> = self.active_handles.keys().copied().collect();
+        self.jobs
+            .retain(|j| running_ids.contains(&j.id) || !j.phase.is_processed());
+        let removed = before.saturating_sub(self.jobs.len());
+
+        if self.jobs.is_empty() {
+            let id = self.next_job_id;
+            self.next_job_id += 1;
+            self.jobs.push(TransferJob {
+                id,
+                created_label: format!("Transfer #{id} • {}", current_time_hhmm()),
+                destination: self.destination.clone(),
+                options: self.config.default_options.clone(),
+                queue: Vec::new(),
+                phase: TransferPhase::Idle,
+                last_summary: None,
+                queued_to_run: false,
+            });
+        }
+        self.active_job_idx = self
+            .jobs
+            .iter()
+            .position(|j| j.id == active_id)
+            .unwrap_or_else(|| self.jobs.len().saturating_sub(1));
+        self.load_active_job_state();
+        self.persist_history();
+        self.status_banner = Some(if removed > 0 {
+            format!("Cleaned {removed} processed queue(s) from history.")
+        } else {
+            "No processed queues to clean.".to_string()
+        });
+        cx.notify();
+    }
+
+    /// Factory-resets Macrocopy: deletes `macrocopy.toml` and `macrocopy-history.json` and resets UI state.
+    pub fn reset_application(&mut self, cx: &mut Context<Self>) {
+        for handle in self.active_handles.values() {
+            handle.cancel();
+        }
+        self.active_handles.clear();
+        self.job_telemetries.clear();
+        self.job_speed_histories.clear();
+        self.pending_conflict = None;
+        self.pending_parallel_prompt = None;
+        self.post_action_countdown = None;
+        self.master_queue_paused = false;
+        self.reset_armed = false;
+
+        let _ = AppConfig::reset_all_files(&self.config_path);
+        self.config = AppConfig::default();
+        self.language = self.config.language;
+        self.theme_mode = self.config.theme;
+        self.show_hidden = self.config.show_hidden_files;
+        self.options = self.config.default_options.clone();
+
+        let fallback_dest = self
+            .bookmarks
+            .first()
+            .map(|b| b.path.clone())
+            .or_else(|| self.volumes.first().map(|v| v.path.clone()))
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        self.jobs = vec![TransferJob {
+            id: 1,
+            created_label: format!("Transfer #1 • {}", current_time_hhmm()),
+            destination: fallback_dest.clone(),
+            options: self.options.clone(),
+            queue: Vec::new(),
+            phase: TransferPhase::Idle,
+            last_summary: None,
+            queued_to_run: false,
+        }];
+        self.active_job_idx = 0;
+        self.next_job_id = 2;
+        self.next_item_id = 1;
+        self.destination = fallback_dest;
+        self.queue.clear();
+        self.last_summary = None;
+        self.telemetry = TelemetrySnapshot::default();
+        self.speed_history.clear();
+        self.activity_log.clear();
+        self.show_inline_graph = false;
+        update_taskbar_progress(TaskbarState::None, 0, 0);
+        self.refresh_browser();
+        self.close_global_settings(cx);
+        self.status_banner =
+            Some("Application reset — config & history files deleted.".to_string());
+        self.push_log("Application reset to factory defaults.", LogLevel::Warn);
         cx.notify();
     }
 
@@ -1406,7 +1659,7 @@ impl MacrocopyApp {
     }
 
     pub fn toggle_queue_item(&mut self, id: u64, cx: &mut Context<Self>) {
-        let running_here = self.is_active_job_running();
+        let active_id = self.active_job_id();
         let mut updated_enabled = None;
         if let Some(item) = self.queue.iter_mut().find(|i| i.id == id) {
             if matches!(
@@ -1418,8 +1671,8 @@ impl MacrocopyApp {
             item.enabled = !item.enabled;
             updated_enabled = Some(item.enabled);
         }
-        if let (true, Some(enabled), Some(handle)) =
-            (running_here, updated_enabled, &self.active_handle)
+        if let (Some(enabled), Some(handle)) =
+            (updated_enabled, self.active_handles.get(&active_id))
         {
             handle.set_item_enabled(id, enabled);
         }
@@ -1428,11 +1681,11 @@ impl MacrocopyApp {
     }
 
     pub fn set_all_queue_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        let running_here = self.is_active_job_running();
+        let active_id = self.active_job_id();
         for item in &mut self.queue {
             if !item.status.is_terminal() && !matches!(item.status, ItemStatus::Copying { .. }) {
                 item.enabled = enabled;
-                if running_here && let Some(handle) = &self.active_handle {
+                if let Some(handle) = self.active_handles.get(&active_id) {
                     handle.set_item_enabled(item.id, enabled);
                 }
             }
@@ -1456,7 +1709,12 @@ impl MacrocopyApp {
         }
         self.queue.clear();
         self.last_summary = None;
-        if self.active_handle.is_none() {
+        let aid = self.active_job_id();
+        if let Some(j) = self.jobs.iter_mut().find(|j| j.id == aid) {
+            j.phase = TransferPhase::Idle;
+            j.queued_to_run = false;
+        }
+        if self.active_handles.is_empty() {
             self.telemetry = TelemetrySnapshot::default();
             self.speed_history.clear();
             update_taskbar_progress(TaskbarState::None, 0, 0);
@@ -1466,36 +1724,11 @@ impl MacrocopyApp {
         cx.notify();
     }
 
-    pub fn start_job(&mut self, items_to_run: Vec<QueueItem>, cx: &mut Context<Self>) {
-        if self.active_handle.is_some() || items_to_run.is_empty() {
+    fn ensure_engine_poller(&mut self, cx: &mut Context<Self>) {
+        if self.engine_poller_running {
             return;
         }
-        let job_id = self.active_job_id();
-        self.running_job_id = Some(job_id);
-        self.last_summary = None;
-        self.pending_conflict = None;
-        self.post_action_countdown = None;
-        self.speed_history.clear();
-
-        let start_msg = format!(
-            "Started {} ({} item(s)) → {} [{}]",
-            self.options.mode.label(),
-            items_to_run
-                .iter()
-                .filter(|i| !i.is_dir && i.enabled)
-                .count(),
-            self.destination.display(),
-            self.options.hash_algorithm.short_label(),
-        );
-        self.status_banner = Some(start_msg.clone());
-        self.push_log(start_msg, LogLevel::Info);
-
-        let handle = start_transfer(items_to_run, self.options.clone());
-        self.active_handle = Some(handle);
-        self.telemetry.phase = TransferPhase::Running;
-        self.save_active_job_state();
-        update_taskbar_progress(TaskbarState::Normal, 0, 100);
-
+        self.engine_poller_running = true;
         cx.spawn(async move |this, cx| {
             loop {
                 smol::Timer::after(Duration::from_millis(33)).await;
@@ -1508,36 +1741,302 @@ impl MacrocopyApp {
             }
         })
         .detach();
+    }
 
+    /// Launches a specific job ID immediately (used by sequential scheduler or user-approved separate-drive parallel).
+    pub fn launch_job_by_id(
+        &mut self,
+        job_id: u64,
+        subset_items: Option<Vec<QueueItem>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.save_active_job_state();
+        if self.active_handles.contains_key(&job_id) {
+            return;
+        }
+        let active_id = self.active_job_id();
+
+        let Some(job) = self.jobs.iter_mut().find(|j| j.id == job_id) else {
+            return;
+        };
+
+        let items_to_run = if let Some(subset) = subset_items {
+            subset
+        } else {
+            for item in &mut job.queue {
+                if item.enabled {
+                    item.status = ItemStatus::Pending;
+                } else {
+                    item.status = ItemStatus::Excluded;
+                }
+            }
+            job.queue.clone()
+        };
+
+        if !items_to_run.iter().any(|i| !i.is_dir && i.enabled) {
+            return;
+        }
+
+        job.phase = TransferPhase::Running;
+        job.queued_to_run = false;
+        job.last_summary = None;
+        let opts = job.options.clone();
+        let dest_display = job.destination.display().to_string();
+        let job_queue_snapshot = job.queue.clone();
+        let file_count = items_to_run
+            .iter()
+            .filter(|i| !i.is_dir && i.enabled)
+            .count();
+
+        if job_id == active_id {
+            self.queue = job_queue_snapshot;
+            self.last_summary = None;
+            self.speed_history.clear();
+            self.telemetry = TelemetrySnapshot {
+                phase: TransferPhase::Running,
+                ..TelemetrySnapshot::default()
+            };
+        }
+
+        self.post_action_countdown = None;
+        self.show_inline_graph = true;
+
+        let start_msg = format!(
+            "Started {} ({file_count} item(s)) → {} [{}]",
+            opts.mode.label(),
+            dest_display,
+            opts.hash_algorithm.short_label(),
+        );
+        self.status_banner = Some(start_msg.clone());
+        self.push_log(start_msg, LogLevel::Info);
+
+        let handle = start_transfer(items_to_run, opts);
+        self.active_handles.insert(job_id, handle);
+        self.job_telemetries.insert(
+            job_id,
+            TelemetrySnapshot {
+                phase: TransferPhase::Running,
+                ..TelemetrySnapshot::default()
+            },
+        );
+        self.job_speed_histories
+            .insert(job_id, SpeedHistory::new(80));
+        self.persist_history();
+        update_taskbar_progress(TaskbarState::Normal, 0, 100);
+        self.ensure_engine_poller(cx);
         cx.notify();
     }
 
-    pub fn start_full_queue(&mut self, cx: &mut Context<Self>) {
-        if self.active_handle.is_some() {
-            self.status_banner = Some("Another transfer job is currently running.".to_string());
-            cx.notify();
+    /// Marks a job as queued to run sequentially as soon as the current active transfer completes.
+    pub fn enqueue_job_by_id(&mut self, job_id: u64, cx: &mut Context<Self>) {
+        self.save_active_job_state();
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == job_id) {
+            if !job.queue.iter().any(|i| !i.is_dir && i.enabled) {
+                self.status_banner =
+                    Some("No files queued — click Source or drag & drop files first.".to_string());
+                cx.notify();
+                return;
+            }
+            job.queued_to_run = true;
+            job.phase = TransferPhase::Queued;
+            let lbl = job.created_label.clone();
+            if job_id == self.active_job_id() {
+                self.telemetry.phase = TransferPhase::Queued;
+            }
+            let msg = format!(
+                "Queued \"{lbl}\" — will start automatically when current transfer finishes."
+            );
+            self.status_banner = Some(msg.clone());
+            self.push_log(msg, LogLevel::Info);
+        }
+        self.persist_history();
+        cx.notify();
+    }
+
+    /// Smart start entry-point:
+    /// - If idle: launches immediately.
+    /// - If another job is running on the SAME drive: automatically enqueues sequentially.
+    /// - If another job is running on a DIFFERENT HDD/SSD: prompts user (defaulting to sequential, warning parallel is not recommended).
+    pub fn request_start_job_by_id(&mut self, job_id: u64, cx: &mut Context<Self>) {
+        self.save_active_job_state();
+
+        if let Some(handle) = self.active_handles.get(&job_id) {
+            if handle.is_paused() {
+                self.toggle_pause_job(job_id, cx);
+            }
             return;
         }
-        let enabled_files = self.queue.iter().any(|i| !i.is_dir && i.enabled);
-        if !enabled_files {
+
+        let Some(target_job) = self.jobs.iter().find(|j| j.id == job_id).cloned() else {
+            return;
+        };
+        if !target_job.queue.iter().any(|i| !i.is_dir && i.enabled) {
             self.status_banner =
                 Some("No files queued — click Source or drag & drop files here.".to_string());
             cx.notify();
             return;
         }
-        for item in &mut self.queue {
-            if item.enabled {
-                item.status = ItemStatus::Pending;
-            } else {
-                item.status = ItemStatus::Excluded;
+
+        if self.active_handles.is_empty() {
+            self.master_queue_paused = false;
+            self.launch_job_by_id(job_id, None, cx);
+            return;
+        }
+
+        let target_vol = target_volume_key(&target_job.destination);
+        let running_vols: Vec<String> = self
+            .active_handles
+            .keys()
+            .filter_map(|rid| self.jobs.iter().find(|j| j.id == *rid))
+            .map(|j| target_volume_key(&j.destination))
+            .collect();
+
+        if running_vols.iter().any(|v| v == &target_vol) {
+            // Same drive: never run in parallel — enqueue automatically!
+            self.enqueue_job_by_id(job_id, cx);
+        } else {
+            // Different HDD/SSD: ask user whether to run in parallel (not recommended) or enqueue sequentially
+            let active_drive = running_vols
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "Active Drive".to_string());
+            self.modal_seq = self.modal_seq.wrapping_add(1);
+            self.pending_parallel_prompt = Some(PendingParallelPrompt {
+                job_id,
+                job_label: target_job.created_label,
+                active_drive,
+                target_drive: target_vol,
+            });
+            cx.notify();
+        }
+    }
+
+    pub fn resolve_parallel_prompt(&mut self, run_parallel: bool, cx: &mut Context<Self>) {
+        let Some(prompt) = self.pending_parallel_prompt.take() else {
+            return;
+        };
+        if run_parallel {
+            self.launch_job_by_id(prompt.job_id, None, cx);
+        } else {
+            self.enqueue_job_by_id(prompt.job_id, cx);
+        }
+    }
+
+    pub fn start_full_queue(&mut self, cx: &mut Context<Self>) {
+        let aid = self.active_job_id();
+        self.request_start_job_by_id(aid, cx);
+    }
+
+    /// Per-queue Play / Pause / Unqueue control displayed directly on each sidebar row.
+    pub fn toggle_job_play_pause(&mut self, job_id: u64, cx: &mut Context<Self>) {
+        if self.is_job_running(job_id) {
+            self.toggle_pause_job(job_id, cx);
+            return;
+        }
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == job_id)
+            && job.queued_to_run
+        {
+            job.queued_to_run = false;
+            job.phase = TransferPhase::Paused;
+            if job_id == self.active_job_id() {
+                self.telemetry.phase = TransferPhase::Paused;
+            }
+            self.persist_history();
+            self.status_banner = Some(format!("Paused queued job #{job_id}."));
+            cx.notify();
+            return;
+        }
+        self.request_start_job_by_id(job_id, cx);
+    }
+
+    /// Master Queue Play: resumes all paused transfers & automatically queues/runs all pending jobs sequentially.
+    pub fn master_play_all(&mut self, cx: &mut Context<Self>) {
+        self.save_active_job_state();
+        self.master_queue_paused = false;
+
+        // Resume any currently paused running jobs
+        let running_ids: Vec<u64> = self.active_handles.keys().copied().collect();
+        for rid in &running_ids {
+            if let Some(h) = self.active_handles.get(rid)
+                && h.is_paused()
+            {
+                h.resume();
+                if let Some(tel) = self.job_telemetries.get_mut(rid) {
+                    tel.phase = TransferPhase::Running;
+                }
+                if let Some(j) = self.jobs.iter_mut().find(|j| j.id == *rid) {
+                    j.phase = TransferPhase::Running;
+                }
             }
         }
-        let items = self.queue.clone();
-        self.start_job(items, cx);
+
+        // Line up any Idle/Paused jobs with enabled files so they run sequentially automatically
+        for job in &mut self.jobs {
+            if !running_ids.contains(&job.id)
+                && matches!(job.phase, TransferPhase::Idle | TransferPhase::Paused)
+                && job.queue.iter().any(|i| !i.is_dir && i.enabled)
+            {
+                job.queued_to_run = true;
+                job.phase = TransferPhase::Queued;
+            }
+        }
+        self.persist_history();
+
+        if self.active_handles.is_empty() {
+            self.advance_next_queued_job(cx);
+        } else {
+            self.status_banner = Some("Master queue processing active.".to_string());
+            cx.notify();
+        }
+    }
+
+    /// Master Queue Pause: pauses all active transfers and holds queued jobs until resumed.
+    pub fn master_pause_all(&mut self, cx: &mut Context<Self>) {
+        self.master_queue_paused = true;
+        for (rid, handle) in &self.active_handles {
+            if !handle.is_paused() {
+                handle.pause();
+            }
+            if let Some(tel) = self.job_telemetries.get_mut(rid) {
+                tel.phase = TransferPhase::Paused;
+            }
+            if let Some(j) = self.jobs.iter_mut().find(|j| j.id == *rid) {
+                j.phase = TransferPhase::Paused;
+            }
+        }
+        if self.is_active_job_running() {
+            self.telemetry.phase = TransferPhase::Paused;
+        }
+        update_taskbar_progress(
+            TaskbarState::Paused,
+            self.telemetry.bytes_done,
+            self.telemetry.bytes_total.max(1),
+        );
+        self.status_banner = Some("All queue processing paused.".to_string());
+        self.push_log("Master queue paused.", LogLevel::Warn);
+        cx.notify();
+    }
+
+    fn advance_next_queued_job(&mut self, cx: &mut Context<Self>) {
+        if self.master_queue_paused || !self.active_handles.is_empty() {
+            return;
+        }
+        let next_id = self
+            .jobs
+            .iter()
+            .find(|j| {
+                (j.queued_to_run || j.phase == TransferPhase::Queued)
+                    && j.queue.iter().any(|i| !i.is_dir && i.enabled)
+            })
+            .map(|j| j.id);
+        if let Some(nid) = next_id {
+            self.launch_job_by_id(nid, None, cx);
+        }
     }
 
     pub fn retry_failed_items(&mut self, target_id: Option<u64>, cx: &mut Context<Self>) {
-        if self.active_handle.is_some() {
+        let aid = self.active_job_id();
+        if self.is_job_running(aid) {
             return;
         }
         let mut to_retry = Vec::new();
@@ -1552,47 +2051,90 @@ impl MacrocopyApp {
         if to_retry.is_empty() {
             return;
         }
-        self.start_job(to_retry, cx);
+        self.save_active_job_state();
+        self.launch_job_by_id(aid, Some(to_retry), cx);
+    }
+
+    pub fn toggle_pause_job(&mut self, job_id: u64, cx: &mut Context<Self>) {
+        if let Some(handle) = self.active_handles.get(&job_id) {
+            let now_paused = if handle.is_paused() {
+                handle.resume();
+                false
+            } else {
+                handle.pause();
+                true
+            };
+            let new_phase = if now_paused {
+                TransferPhase::Paused
+            } else {
+                TransferPhase::Running
+            };
+            if let Some(tel) = self.job_telemetries.get_mut(&job_id) {
+                tel.phase = new_phase;
+            }
+            if let Some(j) = self.jobs.iter_mut().find(|j| j.id == job_id) {
+                j.phase = new_phase;
+            }
+            if job_id == self.active_job_id() {
+                self.telemetry.phase = new_phase;
+            }
+            self.push_log(
+                if now_paused {
+                    format!("Transfer #{job_id} paused.")
+                } else {
+                    format!("Transfer #{job_id} resumed.")
+                },
+                if now_paused {
+                    LogLevel::Warn
+                } else {
+                    LogLevel::Info
+                },
+            );
+            update_taskbar_progress(
+                if now_paused {
+                    TaskbarState::Paused
+                } else {
+                    TaskbarState::Normal
+                },
+                self.telemetry.bytes_done,
+                self.telemetry.bytes_total.max(1),
+            );
+            cx.notify();
+        }
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = &self.active_handle {
-            if handle.is_paused() {
-                handle.resume();
-                self.telemetry.phase = TransferPhase::Running;
-                self.push_log("Transfer resumed.", LogLevel::Info);
-                update_taskbar_progress(
-                    TaskbarState::Normal,
-                    self.telemetry.bytes_done,
-                    self.telemetry.bytes_total.max(1),
-                );
-            } else {
-                handle.pause();
-                self.telemetry.phase = TransferPhase::Paused;
-                self.push_log("Transfer paused.", LogLevel::Warn);
-                update_taskbar_progress(
-                    TaskbarState::Paused,
-                    self.telemetry.bytes_done,
-                    self.telemetry.bytes_total.max(1),
-                );
+        let aid = self.active_job_id();
+        self.toggle_pause_job(aid, cx);
+    }
+
+    pub fn cancel_job(&mut self, job_id: u64, cx: &mut Context<Self>) {
+        if let Some(handle) = self.active_handles.get(&job_id) {
+            handle.cancel();
+            if self
+                .pending_conflict
+                .as_ref()
+                .is_some_and(|c| c.job_id == job_id)
+            {
+                self.pending_conflict = None;
             }
+            self.status_banner = Some(format!("Cancelling Transfer #{job_id}..."));
+            self.push_log(
+                format!("Transfer #{job_id} cancellation requested."),
+                LogLevel::Warn,
+            );
             cx.notify();
         }
     }
 
     pub fn cancel_transfer(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = &self.active_handle {
-            handle.cancel();
-            self.pending_conflict = None;
-            self.status_banner = Some("Cancelling transfer...".to_string());
-            self.push_log("Transfer cancellation requested.", LogLevel::Warn);
-            cx.notify();
-        }
+        let aid = self.active_job_id();
+        self.cancel_job(aid, cx);
     }
 
     pub fn resolve_active_conflict(&mut self, decision: ConflictDecision, cx: &mut Context<Self>) {
         if let Some(conflict) = self.pending_conflict.take()
-            && let Some(handle) = &self.active_handle
+            && let Some(handle) = self.active_handles.get(&conflict.job_id)
         {
             handle.resolve_conflict(conflict.item_id, decision, conflict.apply_to_all);
             cx.notify();
@@ -1600,150 +2142,168 @@ impl MacrocopyApp {
     }
 
     fn poll_engine_events(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(handle) = &self.active_handle else {
+        if self.active_handles.is_empty() {
+            self.engine_poller_running = false;
             return false;
-        };
-        let running_id = self.running_job_id;
-        let is_viewing_running = running_id == Some(self.active_job_id());
-
-        let mut drained = Vec::new();
-        while let Ok(ev) = handle.event_rx.try_recv() {
-            drained.push(ev);
         }
 
-        let mut finished_summary: Option<TransferSummary> = None;
+        let job_ids: Vec<u64> = self.active_handles.keys().copied().collect();
+        let active_id = self.active_job_id();
+        let mut finished_jobs: Vec<(u64, TransferSummary)> = Vec::new();
+        let mut any_event = false;
 
-        for ev in drained {
-            match ev {
-                TransferEvent::PhaseChanged(phase) => {
-                    self.telemetry.phase = phase;
-                    if let Some(rid) = running_id
-                        && let Some(j) = self.jobs.iter_mut().find(|j| j.id == rid)
-                    {
-                        j.phase = phase;
-                    }
+        for running_id in job_ids {
+            let mut drained = Vec::new();
+            if let Some(handle) = self.active_handles.get(&running_id) {
+                while let Ok(ev) = handle.event_rx.try_recv() {
+                    drained.push(ev);
                 }
-                TransferEvent::ItemUpdated {
-                    id,
-                    status,
-                    destination,
-                } => {
-                    let mut log_entry: Option<(String, LogLevel)> = None;
-                    let target_queue: Option<&mut Vec<QueueItem>> = if is_viewing_running {
-                        Some(&mut self.queue)
-                    } else if let Some(rid) = running_id {
-                        self.jobs
-                            .iter_mut()
-                            .find(|j| j.id == rid)
-                            .map(|j| &mut j.queue)
-                    } else {
-                        None
-                    };
+            }
+            if drained.is_empty() {
+                continue;
+            }
+            any_event = true;
+            let is_viewing = running_id == active_id;
 
-                    if let Some(q) = target_queue
-                        && let Some(item) = q.iter_mut().find(|i| i.id == id)
-                    {
-                        if !item.is_dir {
-                            match &status {
-                                ItemStatus::Done { hash, duration_ms } => {
-                                    let h = hash
-                                        .as_deref()
-                                        .map(|s| format!(" [{}…]", &s[..s.len().min(8)]))
-                                        .unwrap_or_default();
-                                    log_entry = Some((
-                                        format!(
-                                            "OK: {}{} ({duration_ms}ms)",
-                                            item.relative_path.display(),
-                                            h
-                                        ),
-                                        LogLevel::Success,
-                                    ));
+            for ev in drained {
+                match ev {
+                    TransferEvent::PhaseChanged(phase) => {
+                        if let Some(tel) = self.job_telemetries.get_mut(&running_id) {
+                            tel.phase = phase;
+                        }
+                        if is_viewing {
+                            self.telemetry.phase = phase;
+                        }
+                        if let Some(j) = self.jobs.iter_mut().find(|j| j.id == running_id) {
+                            j.phase = phase;
+                        }
+                    }
+                    TransferEvent::ItemUpdated {
+                        id,
+                        status,
+                        destination,
+                    } => {
+                        let mut log_entry: Option<(String, LogLevel)> = None;
+                        if let Some(j) = self.jobs.iter_mut().find(|j| j.id == running_id)
+                            && let Some(item) = j.queue.iter_mut().find(|i| i.id == id)
+                        {
+                            if !item.is_dir {
+                                match &status {
+                                    ItemStatus::Done { hash, duration_ms } => {
+                                        let h = hash
+                                            .as_deref()
+                                            .map(|s| format!(" [{}…]", &s[..s.len().min(8)]))
+                                            .unwrap_or_default();
+                                        log_entry = Some((
+                                            format!(
+                                                "OK: {}{} ({duration_ms}ms)",
+                                                item.relative_path.display(),
+                                                h
+                                            ),
+                                            LogLevel::Success,
+                                        ));
+                                    }
+                                    ItemStatus::Skipped { reason } => {
+                                        log_entry = Some((
+                                            format!(
+                                                "SKIP: {} — {reason}",
+                                                item.relative_path.display()
+                                            ),
+                                            LogLevel::Warn,
+                                        ));
+                                    }
+                                    ItemStatus::Failed { error, .. } => {
+                                        log_entry = Some((
+                                            format!(
+                                                "ERR: {} — {error}",
+                                                item.relative_path.display()
+                                            ),
+                                            LogLevel::Error,
+                                        ));
+                                    }
+                                    _ => {}
                                 }
-                                ItemStatus::Skipped { reason } => {
-                                    log_entry = Some((
-                                        format!(
-                                            "SKIP: {} — {reason}",
-                                            item.relative_path.display()
-                                        ),
-                                        LogLevel::Warn,
-                                    ));
-                                }
-                                ItemStatus::Failed { error, .. } => {
-                                    log_entry = Some((
-                                        format!("ERR: {} — {error}", item.relative_path.display()),
-                                        LogLevel::Error,
-                                    ));
-                                }
-                                _ => {}
+                            }
+                            item.status = status.clone();
+                            if let Some(dest) = destination.clone() {
+                                item.destination = dest;
                             }
                         }
-                        item.status = status.clone();
-                        if let Some(dest) = destination.clone() {
-                            item.destination = dest;
+
+                        if is_viewing && let Some(item) = self.queue.iter_mut().find(|i| i.id == id)
+                        {
+                            item.status = status;
+                            if let Some(dest) = destination {
+                                item.destination = dest;
+                            }
+                        }
+
+                        if let Some((msg, lvl)) = log_entry {
+                            self.push_log(msg, lvl);
                         }
                     }
-
-                    // Keep running job's stored queue mirror synced when viewing it
-                    if is_viewing_running
-                        && let Some(rid) = running_id
-                        && let Some(j) = self.jobs.iter_mut().find(|j| j.id == rid)
-                        && let Some(item) = j.queue.iter_mut().find(|i| i.id == id)
-                    {
-                        item.status = status;
-                        if let Some(dest) = destination {
-                            item.destination = dest;
-                        }
-                    }
-
-                    if let Some((msg, lvl)) = log_entry {
-                        self.push_log(msg, lvl);
-                    }
-                }
-                TransferEvent::ConflictEncountered {
-                    id,
-                    source,
-                    destination,
-                    source_size,
-                    dest_size,
-                    ..
-                } => {
-                    self.pending_conflict = Some(PendingConflict {
-                        item_id: id,
+                    TransferEvent::ConflictEncountered {
+                        id,
                         source,
                         destination,
                         source_size,
                         dest_size,
-                        apply_to_all: false,
-                    });
-                    update_taskbar_progress(
-                        TaskbarState::Paused,
-                        self.telemetry.bytes_done,
-                        self.telemetry.bytes_total.max(1),
-                    );
-                }
-                TransferEvent::Telemetry(snap) => {
-                    self.speed_history.push_bps(snap.current_speed_bps);
-                    let tb_state = match snap.phase {
-                        TransferPhase::Paused | TransferPhase::AwaitingConflict => {
-                            TaskbarState::Paused
+                        ..
+                    } => {
+                        self.pending_conflict = Some(PendingConflict {
+                            job_id: running_id,
+                            item_id: id,
+                            source,
+                            destination,
+                            source_size,
+                            dest_size,
+                            apply_to_all: false,
+                        });
+                        update_taskbar_progress(
+                            TaskbarState::Paused,
+                            self.telemetry.bytes_done,
+                            self.telemetry.bytes_total.max(1),
+                        );
+                    }
+                    TransferEvent::Telemetry(snap) => {
+                        self.job_speed_histories
+                            .entry(running_id)
+                            .or_insert_with(|| SpeedHistory::new(80))
+                            .push_bps(snap.current_speed_bps);
+                        self.job_telemetries.insert(running_id, snap.clone());
+                        if is_viewing {
+                            self.speed_history.push_bps(snap.current_speed_bps);
+                            self.telemetry = snap.clone();
                         }
-                        TransferPhase::CompletedWithErrors => TaskbarState::Error,
-                        TransferPhase::Running | TransferPhase::Verifying => TaskbarState::Normal,
-                        _ => TaskbarState::None,
-                    };
-                    update_taskbar_progress(tb_state, snap.bytes_done, snap.bytes_total.max(1));
-                    self.telemetry = snap;
-                }
-                TransferEvent::Finished(summary) => {
-                    finished_summary = Some(summary);
+                        let tb_state = match snap.phase {
+                            TransferPhase::Paused | TransferPhase::AwaitingConflict => {
+                                TaskbarState::Paused
+                            }
+                            TransferPhase::CompletedWithErrors => TaskbarState::Error,
+                            TransferPhase::Running | TransferPhase::Verifying => {
+                                TaskbarState::Normal
+                            }
+                            _ => TaskbarState::None,
+                        };
+                        update_taskbar_progress(tb_state, snap.bytes_done, snap.bytes_total.max(1));
+                    }
+                    TransferEvent::Finished(summary) => {
+                        finished_jobs.push((running_id, summary));
+                    }
                 }
             }
         }
 
-        if let Some(summary) = finished_summary {
-            self.active_handle = None;
-            let finished_job_id = self.running_job_id.take();
-            self.pending_conflict = None;
+        let mut trigger_post_action = false;
+        for (fid, summary) in finished_jobs {
+            self.active_handles.remove(&fid);
+            if self
+                .pending_conflict
+                .as_ref()
+                .is_some_and(|c| c.job_id == fid)
+            {
+                self.pending_conflict = None;
+            }
             let had_errors = summary.files_failed > 0;
             let cancelled = summary.cancelled;
             let final_phase = if cancelled {
@@ -1754,28 +2314,27 @@ impl MacrocopyApp {
                 TransferPhase::Completed
             };
 
-            let active_id = self.active_job_id();
-            if let Some(fid) = finished_job_id
-                && let Some(j) = self.jobs.iter_mut().find(|j| j.id == fid)
-            {
+            if let Some(j) = self.jobs.iter_mut().find(|j| j.id == fid) {
                 j.phase = final_phase;
+                j.queued_to_run = false;
                 j.last_summary = Some(summary.clone());
                 if fid == active_id {
                     j.queue = self.queue.clone();
                     self.last_summary = Some(summary.clone());
+                    self.telemetry.phase = final_phase;
                 }
             }
 
             let msg = if cancelled {
-                "Transfer cancelled.".to_string()
+                format!("Transfer #{fid} cancelled.")
             } else if had_errors {
                 format!(
-                    "Completed with {} error(s) — {} copied, {} skipped.",
+                    "Transfer #{fid} completed with {} error(s) — {} copied, {} skipped.",
                     summary.files_failed, summary.files_copied, summary.files_skipped
                 )
             } else {
                 format!(
-                    "Done — {} copied, {} skipped in {:.1}s.",
+                    "Transfer #{fid} done — {} copied, {} skipped in {:.1}s.",
                     summary.files_copied, summary.files_skipped, summary.elapsed_secs
                 )
             };
@@ -1791,20 +2350,45 @@ impl MacrocopyApp {
                 },
             );
 
-            if had_errors {
-                update_taskbar_progress(TaskbarState::Error, 100, 100);
-            } else {
-                update_taskbar_progress(TaskbarState::None, 0, 0);
-            }
+            self.persist_history();
 
             if !cancelled && !had_errors {
-                self.trigger_post_copy_action(cx);
+                trigger_post_action = true;
             }
+        }
+
+        // Auto-start the next sequentially queued job when the active drive finishes!
+        if self.active_handles.is_empty() && !self.master_queue_paused {
+            self.advance_next_queued_job(cx);
+        }
+
+        if self.active_handles.is_empty() {
+            if self.queued_jobs_count() == 0 {
+                let any_failed = self
+                    .last_summary
+                    .as_ref()
+                    .is_some_and(|s| s.files_failed > 0);
+                update_taskbar_progress(
+                    if any_failed {
+                        TaskbarState::Error
+                    } else {
+                        TaskbarState::None
+                    },
+                    if any_failed { 100 } else { 0 },
+                    100,
+                );
+                if trigger_post_action {
+                    self.trigger_post_copy_action(cx);
+                }
+            }
+            self.engine_poller_running = false;
             cx.notify();
             return false;
         }
 
-        cx.notify();
+        if any_event {
+            cx.notify();
+        }
         true
     }
 
@@ -2493,7 +3077,7 @@ impl Render for MacrocopyApp {
             self.section_seq,
         );
 
-        let led_color = if self.active_handle.is_some() {
+        let led_color = if self.has_any_running_job() {
             theme.accent_green
         } else if self.tool_busy {
             theme.accent_amber
@@ -2520,7 +3104,7 @@ impl Render for MacrocopyApp {
                     .child(animate_pulse_glow(
                         div().w(px(7.0)).h(px(7.0)).rounded_full().bg(led_color),
                         "footer-led",
-                        if self.active_handle.is_some() || self.tool_busy {
+                        if self.has_any_running_job() || self.tool_busy {
                             750
                         } else {
                             2200
@@ -2572,6 +3156,14 @@ impl Render for MacrocopyApp {
             .child(status_footer)
             .when_some(self.pending_conflict.clone(), |el, conflict| {
                 el.child(modals::render_conflict_modal(conflict, theme, cx))
+            })
+            .when_some(self.pending_parallel_prompt.clone(), |el, prompt| {
+                el.child(modals::render_parallel_prompt_modal(
+                    prompt,
+                    self.modal_seq,
+                    theme,
+                    cx,
+                ))
             })
             .when(self.show_source_picker, |el| {
                 el.child(source_picker_modal::render_source_picker_modal(self, cx))

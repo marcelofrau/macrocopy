@@ -1,3 +1,5 @@
+use crate::planner::{ItemStatus, QueueItem};
+use crate::telemetry::{TransferPhase, TransferSummary};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -337,6 +339,142 @@ impl AppConfig {
         self.recent_destinations.insert(0, dest.to_path_buf());
         self.recent_destinations.truncate(8);
     }
+
+    /// Removes both the portable configuration file (`macrocopy.toml`) and the queue history file
+    /// (`macrocopy-history.json`) to perform a clean factory reset.
+    pub fn reset_all_files(config_path: &Path) -> crate::Result<()> {
+        if config_path.exists() {
+            std::fs::remove_file(config_path)?;
+        }
+        let hist = JobHistoryStore::resolve_history_path(config_path);
+        if hist.exists() {
+            std::fs::remove_file(hist)?;
+        }
+        Ok(())
+    }
+}
+
+/// Serializable transfer queue job stored in `macrocopy-history.json` so users can inspect
+/// historical transfers across restarts and resume pending queues.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistedJob {
+    pub id: u64,
+    pub created_label: String,
+    pub destination: PathBuf,
+    pub options: TransferOptions,
+    pub queue: Vec<QueueItem>,
+    pub phase: TransferPhase,
+    pub last_summary: Option<TransferSummary>,
+    #[serde(default)]
+    pub queued_to_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobHistoryStore {
+    pub version: u32,
+    pub jobs: Vec<PersistedJob>,
+}
+
+impl Default for JobHistoryStore {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            jobs: Vec::new(),
+        }
+    }
+}
+
+impl JobHistoryStore {
+    /// Stores queue history right next to `macrocopy.toml` to stay 100% portable.
+    pub fn resolve_history_path(config_path: &Path) -> PathBuf {
+        config_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("macrocopy-history.json")
+    }
+
+    pub fn load_or_empty(path: &Path) -> Self {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        let Ok(mut store) = serde_json::from_str::<Self>(&text) else {
+            return Self::default();
+        };
+        // If Macrocopy exited while a transfer was mid-flight, sanitize active states safely
+        for job in &mut store.jobs {
+            if job.phase.is_active() {
+                job.phase = TransferPhase::Paused;
+            }
+            for item in &mut job.queue {
+                if matches!(
+                    item.status,
+                    ItemStatus::Copying { .. } | ItemStatus::Verifying { .. }
+                ) {
+                    item.status = ItemStatus::Pending;
+                }
+            }
+        }
+        store
+    }
+
+    pub fn save(&self, path: &Path) -> crate::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let body = serde_json::to_string_pretty(self)
+            .map_err(|e| crate::MacrocopyError::Config(e.to_string()))?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, body)?;
+        let _ = std::fs::rename(&tmp, path).or_else(|_| {
+            std::fs::copy(&tmp, path)?;
+            std::fs::remove_file(&tmp)
+        });
+        Ok(())
+    }
+}
+
+/// Returns a normalized identifier for the physical/logical drive root of a destination path
+/// (e.g. `"C:"`, `"D:"`, `"\\SERVER\SHARE"` on Windows, or mount prefix on Unix).
+/// Used to decide whether two queues target the same HDD/SSD or separate drives.
+pub fn target_volume_key(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "UNKNOWN".to_string();
+    }
+    let clean = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed);
+    let bytes = clean.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return format!("{}:", (bytes[0] as char).to_ascii_uppercase());
+    }
+    if let Some(unc) = clean.strip_prefix(r"\\") {
+        let mut parts = unc.split('\\').filter(|s| !s.is_empty());
+        if let (Some(host), Some(share)) = (parts.next(), parts.next()) {
+            return format!(
+                r"\\{}\{}",
+                host.to_ascii_uppercase(),
+                share.to_ascii_uppercase()
+            );
+        }
+    }
+    // Unix mount prefix heuristic (/Volumes/X, /mnt/X, /media/user/X, or /)
+    let mut comps = path.components();
+    if let Some(std::path::Component::RootDir) = comps.next() {
+        let segs: Vec<String> = comps
+            .take(3)
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        if let Some(first) = segs.first() {
+            if matches!(first.as_str(), "Volumes" | "mnt" | "run") && segs.len() >= 2 {
+                return format!("/{}/{}", first, segs[1]);
+            }
+            if first == "media" && segs.len() >= 3 {
+                return format!("/{}/{}/{}", first, segs[1], segs[2]);
+            }
+        }
+        return "/".to_string();
+    }
+    clean.to_ascii_uppercase()
 }
 
 fn is_dir_writable(dir: &Path) -> bool {
@@ -346,5 +484,66 @@ fn is_dir_writable(dir: &Path) -> bool {
         true
     } else {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::PlannedAction;
+    use tempfile::TempDir;
+
+    #[test]
+    fn volume_key_distinguishes_drives() {
+        assert_eq!(target_volume_key(Path::new(r"C:\Users\Test")), "C:");
+        assert_eq!(target_volume_key(Path::new(r"d:\Backups\2026")), "D:");
+        assert_eq!(target_volume_key(Path::new(r"\\?\e:\Photos")), "E:");
+        assert_ne!(
+            target_volume_key(Path::new(r"D:\A")),
+            target_volume_key(Path::new(r"E:\B"))
+        );
+    }
+
+    #[test]
+    fn history_store_persists_sanitizes_and_resets() {
+        let dir = TempDir::new().unwrap();
+        let cfg_path = dir.path().join("macrocopy.toml");
+        let hist_path = JobHistoryStore::resolve_history_path(&cfg_path);
+
+        AppConfig::default().save(&cfg_path).unwrap();
+        let store = JobHistoryStore {
+            version: 1,
+            jobs: vec![PersistedJob {
+                id: 1,
+                created_label: "Test Queue".into(),
+                destination: PathBuf::from(r"D:\Target"),
+                options: TransferOptions::default(),
+                queue: vec![QueueItem {
+                    id: 10,
+                    source: PathBuf::from(r"C:\src\a.bin"),
+                    relative_path: PathBuf::from("a.bin"),
+                    destination: PathBuf::from(r"D:\Target\a.bin"),
+                    size: 1024,
+                    is_dir: false,
+                    modified: None,
+                    enabled: true,
+                    planned_action: PlannedAction::Copy,
+                    status: ItemStatus::Copying { bytes_done: 512 },
+                }],
+                phase: TransferPhase::Running,
+                last_summary: None,
+                queued_to_run: false,
+            }],
+        };
+        store.save(&hist_path).unwrap();
+
+        let loaded = JobHistoryStore::load_or_empty(&hist_path);
+        assert_eq!(loaded.jobs.len(), 1);
+        assert_eq!(loaded.jobs[0].phase, TransferPhase::Paused);
+        assert_eq!(loaded.jobs[0].queue[0].status, ItemStatus::Pending);
+
+        AppConfig::reset_all_files(&cfg_path).unwrap();
+        assert!(!cfg_path.exists());
+        assert!(!hist_path.exists());
     }
 }

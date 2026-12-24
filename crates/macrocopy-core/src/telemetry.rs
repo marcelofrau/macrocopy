@@ -1,10 +1,12 @@
 //! Real-time throughput telemetry, ETA calculation, and formatting utilities.
 
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransferPhase {
     Idle,
+    Queued,
     Scanning,
     Running,
     Verifying,
@@ -19,6 +21,7 @@ impl TransferPhase {
     pub fn label(self) -> &'static str {
         match self {
             Self::Idle => "Ready",
+            Self::Queued => "Queued",
             Self::Scanning => "Scanning Sources",
             Self::Running => "Transferring",
             Self::Verifying => "Verifying Integrity",
@@ -38,6 +41,13 @@ impl TransferPhase {
                 | Self::Verifying
                 | Self::Paused
                 | Self::AwaitingConflict
+        )
+    }
+
+    pub fn is_processed(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::CompletedWithErrors | Self::Cancelled
         )
     }
 }
@@ -152,7 +162,7 @@ impl SpeedHistory {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransferSummary {
     pub files_copied: usize,
     pub files_skipped: usize,

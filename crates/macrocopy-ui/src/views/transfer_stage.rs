@@ -3,6 +3,8 @@
 
 use crate::app::MacrocopyApp;
 use crate::assets::icon_img;
+use crate::widgets::anim::animate_view_enter;
+use crate::widgets::throughput_chart::render_throughput_chart;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, SharedString, bounce, div,
@@ -18,22 +20,20 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
     let tr = app.tr();
     let plan = summarize_plan(&app.queue);
     let is_running = app.is_active_job_running();
-    let is_paused = is_running
-        && app
-            .active_handle
-            .as_ref()
-            .map(|h| h.is_paused())
-            .unwrap_or(false);
+    let is_paused = is_running && app.is_active_job_paused();
+    let tel = app.active_job_telemetry();
+    let hist = app.active_job_speed_history();
 
     let overall_pct = if is_running || app.last_summary.is_some() {
-        app.telemetry.overall_fraction()
+        tel.overall_fraction()
     } else {
         0.0
     };
 
-    let phase = app.telemetry.phase;
+    let phase = tel.phase;
     let phase_color = match phase {
         TransferPhase::Running => theme.accent_teal,
+        TransferPhase::Queued => theme.accent_blue,
         TransferPhase::Verifying => theme.accent_green,
         TransferPhase::Paused | TransferPhase::AwaitingConflict => theme.accent_amber,
         TransferPhase::Completed => theme.accent_green,
@@ -55,13 +55,13 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
 
     let files_counter = format!(
         "{} / {}",
-        app.telemetry.files_done,
-        app.telemetry.files_total.max(plan.enabled_files)
+        tel.files_done,
+        tel.files_total.max(plan.enabled_files)
     );
     let bytes_counter = format!(
         "{} / {}",
-        format_bytes(app.telemetry.bytes_done),
-        format_bytes(app.telemetry.bytes_total.max(plan.enabled_bytes))
+        format_bytes(tel.bytes_done),
+        format_bytes(tel.bytes_total.max(plan.enabled_bytes))
     );
 
     let right_metrics = div()
@@ -86,7 +86,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             theme.text_secondary
                         })
                         .child(if is_running {
-                            format_speed(app.telemetry.current_speed_bps)
+                            format_speed(tel.current_speed_bps)
                         } else {
                             tr.phase_label(phase).to_string()
                         }),
@@ -100,7 +100,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                 .gap_2()
                 .text_xs()
                 .text_color(theme.text_muted)
-                .when_some(app.telemetry.eta_secs.filter(|_| is_running), |el, eta| {
+                .when_some(tel.eta_secs.filter(|_| is_running), |el, eta| {
                     el.child(format!("ETA {}", format_duration(eta)))
                 })
                 .child(bytes_counter),
@@ -437,18 +437,19 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                 ),
         );
 
-    // Row 3: Sleek Animated Progress Ribbon (compact & living!)
+    // Row 3: Sleek Animated Progress Ribbon + Expandable Windows-Style Live Throughput Graph
     let active_stream = is_running && !is_paused;
+    let graph_expanded = is_running || app.show_inline_graph;
     let progress_ribbon = div()
         .flex()
         .flex_col()
         .w_full()
-        .gap_1()
+        .gap_1p5()
         .child(
             div()
                 .relative()
                 .w_full()
-                .h(px(6.0))
+                .h(px(7.0))
                 .rounded_full()
                 .bg(theme.bg_app)
                 .overflow_hidden()
@@ -457,7 +458,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .h_full()
                         .w(relative(overall_pct.clamp(0.0, 1.0)))
                         .rounded_full()
-                        .bg(if app.telemetry.active_is_verifying {
+                        .bg(if tel.active_is_verifying {
                             theme.accent_green
                         } else {
                             theme.accent_teal
@@ -482,106 +483,195 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                     )
                 }),
         )
-        .when(is_running || app.last_summary.is_some(), |el| {
-            el.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_xs()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .min_w_0()
-                            .child(if active_stream {
-                                div()
-                                    .w(px(7.0))
-                                    .h(px(7.0))
-                                    .rounded_full()
-                                    .bg(phase_color)
-                                    .with_animation(
-                                        "live-dot",
-                                        Animation::new(Duration::from_millis(850))
-                                            .repeat()
-                                            .with_easing(bounce(ease_in_out)),
-                                        |d, delta| d.opacity(0.25 + 0.75 * delta),
-                                    )
-                                    .into_any_element()
-                            } else {
-                                div()
-                                    .w(px(7.0))
-                                    .h(px(7.0))
-                                    .rounded_full()
-                                    .bg(phase_color)
-                                    .into_any_element()
-                            })
-                            .child(
-                                div()
-                                    .text_color(theme.text_secondary)
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .child(if !app.telemetry.active_file_name.is_empty() {
-                                        format!(
-                                            "{}: {} ({} / {})",
-                                            if app.telemetry.active_is_verifying {
-                                                "Verifying"
-                                            } else {
-                                                "Copying"
-                                            },
-                                            app.telemetry.active_file_name,
-                                            format_bytes(app.telemetry.active_file_done),
-                                            format_bytes(app.telemetry.active_file_total),
-                                        )
-                                    } else {
-                                        tr.phase_label(phase).to_string()
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(active_stream, |el| {
-                                el.child(
+        .when(
+            is_running || app.last_summary.is_some() || app.show_inline_graph,
+            |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_xs()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .min_w_0()
+                                .child(if active_stream {
                                     div()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(theme.accent_teal_soft)
-                                        .border_1()
-                                        .border_color(theme.border_accent)
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(if app.telemetry.active_is_verifying {
-                                            theme.accent_green
-                                        } else {
-                                            theme.accent_teal
-                                        })
-                                        .child(if app.telemetry.active_is_verifying {
-                                            "MDR • VERIFY"
-                                        } else {
-                                            "MDR • 04•71•88"
-                                        })
+                                        .w(px(7.0))
+                                        .h(px(7.0))
+                                        .rounded_full()
+                                        .bg(phase_color)
                                         .with_animation(
-                                            "mdr-stream-chip",
-                                            Animation::new(Duration::from_millis(1200))
+                                            "live-dot",
+                                            Animation::new(Duration::from_millis(850))
                                                 .repeat()
                                                 .with_easing(bounce(ease_in_out)),
-                                            |chip, d| chip.opacity(0.60 + d * 0.40),
-                                        ),
+                                            |d, delta| d.opacity(0.25 + 0.75 * delta),
+                                        )
+                                        .into_any_element()
+                                } else {
+                                    div()
+                                        .w(px(7.0))
+                                        .h(px(7.0))
+                                        .rounded_full()
+                                        .bg(phase_color)
+                                        .into_any_element()
+                                })
+                                .child(
+                                    div()
+                                        .text_color(theme.text_secondary)
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .child(if !tel.active_file_name.is_empty() {
+                                            format!(
+                                                "{}: {} ({} / {})",
+                                                if tel.active_is_verifying {
+                                                    "Verifying"
+                                                } else {
+                                                    "Copying"
+                                                },
+                                                tel.active_file_name,
+                                                format_bytes(tel.active_file_done),
+                                                format_bytes(tel.active_file_total),
+                                            )
+                                        } else {
+                                            tr.phase_label(phase).to_string()
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .when(active_stream, |el| {
+                                    el.child(
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(theme.accent_teal_soft)
+                                            .border_1()
+                                            .border_color(theme.border_accent)
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(if tel.active_is_verifying {
+                                                theme.accent_green
+                                            } else {
+                                                theme.accent_teal
+                                            })
+                                            .child(if tel.active_is_verifying {
+                                                "MDR • VERIFY"
+                                            } else {
+                                                "MDR • 04•71•88"
+                                            })
+                                            .with_animation(
+                                                "mdr-stream-chip",
+                                                Animation::new(Duration::from_millis(1200))
+                                                    .repeat()
+                                                    .with_easing(bounce(ease_in_out)),
+                                                |chip, d| chip.opacity(0.60 + d * 0.40),
+                                            ),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.text_muted)
+                                        .child(format!("{:.1}%", overall_pct * 100.0)),
                                 )
-                            })
+                                .when(!is_running, |el| {
+                                    el.child(
+                                        div()
+                                            .id("toggle-inline-graph-btn")
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_card)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .text_xs()
+                                            .text_color(theme.text_secondary)
+                                            .hover(|s| {
+                                                s.bg(theme.bg_hover).text_color(theme.text_primary)
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_inline_graph = !this.show_inline_graph;
+                                                cx.notify();
+                                            }))
+                                            .child(if app.show_inline_graph {
+                                                "Graph ▴"
+                                            } else {
+                                                "Graph ▾"
+                                            }),
+                                    )
+                                }),
+                        ),
+                )
+            },
+        )
+        .when(graph_expanded, |el| {
+            el.child(animate_view_enter(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .mt_1()
+                    .p_2p5()
+                    .gap_1p5()
+                    .rounded_md()
+                    .bg(theme.bg_app)
+                    .border_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_xs()
                             .child(
                                 div()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.accent_teal)
+                                            .child(format!(
+                                                "Speed: {}",
+                                                format_speed(tel.current_speed_bps)
+                                            )),
+                                    )
+                                    .child(div().text_color(theme.text_secondary).child(format!(
+                                        "Peak: {}",
+                                        format_speed(tel.peak_speed_bps)
+                                    )))
+                                    .child(div().text_color(theme.text_muted).child(format!(
+                                        "Avg: {}",
+                                        format_speed(tel.avg_speed_bps)
+                                    ))),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
                                     .text_color(theme.text_muted)
-                                    .child(format!("{:.1}%", overall_pct * 100.0)),
+                                    .when_some(tel.eta_secs.filter(|_| is_running), |e, eta| {
+                                        e.child(format!("Remaining: {}", format_duration(eta)))
+                                    })
+                                    .child(tel.media_profile.clone()),
                             ),
-                    ),
-            )
+                    )
+                    .child(render_throughput_chart(hist, 92.0, active_stream, theme)),
+                "inline-copy-graph",
+                app.active_job_id(),
+            ))
         });
 
     div()
