@@ -1,122 +1,426 @@
-//! Flat Disk & Storage Power Tools tab:
-//! - FastDelete: multi-threaded parallel deletion of queued items
-//! - Disk Formatter (GUIFormat-style): FAT32 > 32 GB up to 2 TB, exFAT, NTFS with OS drive lock
-//! - FATSorter: physical FAT32 directory table sorter for retro consoles & legacy hardware
+//! Dedicated full-window Power Tool workspaces:
+//! - `FastDelete`: multi-threaded parallel file & folder tree deletion
+//! - `Disk Formatter`: GUIFormat-style FAT32 (> 32 GB up to 2 TB), exFAT, NTFS with clean drive list
+//! - `FATSorter`: physical FAT32 directory table sorter for retro consoles & legacy devices
 
 use crate::app::MacrocopyApp;
-use crate::assets::icon_img;
-use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*};
+use crate::assets::{icon_img, papirus_file_icon};
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, SharedString,
+    bounce, div, ease_in_out, prelude::*, px, relative, uniform_list,
+};
 use macrocopy_core::fat_sorter::FatSortOrder;
-use macrocopy_core::formatter::{ClusterSize, FilesystemType, validate_format_target};
-use macrocopy_core::planner::summarize_plan;
+use macrocopy_core::formatter::{
+    ClusterSize, FilesystemType, compute_fat32_geometry, validate_format_target,
+};
 use macrocopy_core::telemetry::format_bytes;
+use std::time::Duration;
 
-pub fn render_tools_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+/// Clean full-height Drive List Table shared by Disk Formatter and FATSorter (zero ugly cards).
+fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
-    let plan = summarize_plan(&app.queue);
-    let busy = app.tool_busy;
+    let vol_count = app.volumes.len();
 
-    let section_hdr = |icon: &'static str, title: &'static str, subtitle: &'static str| {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_img(icon, 18.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(theme.text_primary)
-                                    .child(title),
-                            )
-                            .child(div().text_xs().text_color(theme.text_muted).child(subtitle)),
-                    ),
-            )
-    };
-
-    // --- 1. FastDelete Section ---
-    let fast_delete_sec = div()
+    div()
         .flex()
         .flex_col()
-        .w_full()
-        .px_4()
-        .py_3()
-        .gap_2()
-        .border_b_1()
+        .w(px(330.0))
+        .flex_shrink_0()
+        .h_full()
+        .bg(theme.bg_panel)
+        .border_r_1()
         .border_color(theme.border)
-        .child(section_hdr(
-            "stop",
-            "FastDelete — Multi-Threaded Parallel Deletion",
-            "Deletes massive folder trees in parallel, bypassing read-only locks & 260-char path limits.",
-        ))
+        .overflow_hidden()
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap_3()
+                .h(px(34.0))
+                .px_3()
+                .border_b_1()
+                .border_color(theme.border)
                 .child(
                     div()
                         .text_xs()
-                        .text_color(theme.text_secondary)
-                        .child(if plan.enabled_files > 0 {
-                            format!(
-                                "Targets from active queue: {} file(s) ({})",
-                                plan.enabled_files,
-                                format_bytes(plan.enabled_bytes)
-                            )
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.text_muted)
+                        .child(format!("STORAGE VOLUMES ({vol_count})")),
+                )
+                .child(
+                    div()
+                        .id("tools-refresh-vols")
+                        .p_1()
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.bg_hover))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.volumes = macrocopy_core::browser::list_volumes();
+                            cx.notify();
+                        }))
+                        .child(icon_img("retry", 14.0)),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_hidden()
+                .children(app.volumes.iter().enumerate().map(|(i, vol)| {
+                    let is_safe = validate_format_target(&vol.path).is_ok();
+                    let selected = app.tool_volume.as_ref() == Some(&vol.path);
+                    let vpath = vol.path.clone();
+
+                    let used_frac = match (vol.total_bytes, vol.free_bytes) {
+                        (Some(t), Some(f)) if t > 0 => {
+                            ((t.saturating_sub(f)) as f64 / t as f64).clamp(0.0, 1.0) as f32
+                        }
+                        _ => 0.0,
+                    };
+                    let cap_label = match (vol.free_bytes, vol.total_bytes) {
+                        (Some(f), Some(t)) => {
+                            format!("{} free / {}", format_bytes(f), format_bytes(t))
+                        }
+                        _ => "Mounted volume".to_string(),
+                    };
+
+                    div()
+                        .id(("drive-col-row", i))
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .px_3()
+                        .py_2p5()
+                        .gap_1p5()
+                        .cursor_pointer()
+                        .bg(if selected {
+                            theme.bg_selected
                         } else {
-                            "Add files or folders to the active queue (Source or drag & drop) to FastDelete them.".to_string()
-                        }),
+                            theme.bg_panel
+                        })
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .border_l_2()
+                        .border_color(if selected {
+                            theme.accent_teal
+                        } else {
+                            theme.bg_panel
+                        })
+                        .hover(|s| {
+                            s.bg(if !is_safe {
+                                theme.bg_panel
+                            } else if selected {
+                                theme.bg_selected
+                            } else {
+                                theme.bg_hover
+                            })
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if is_safe {
+                                this.tool_volume = Some(vpath.clone());
+                                this.format_armed = false;
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .child(icon_img("papirus:drive", 18.0))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(if !is_safe {
+                                                    theme.text_muted
+                                                } else if selected {
+                                                    theme.text_primary
+                                                } else {
+                                                    theme.text_secondary
+                                                })
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .child(vol.label.clone()),
+                                        ),
+                                )
+                                .when(!is_safe, |el| {
+                                    el.child(
+                                        div()
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(theme.bg_app)
+                                            .text_xs()
+                                            .text_color(theme.text_muted)
+                                            .child("OS Locked"),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(4.0))
+                                .rounded_full()
+                                .bg(theme.bg_app)
+                                .overflow_hidden()
+                                .child(div().h_full().w(relative(used_frac)).bg(if !is_safe {
+                                    theme.text_muted
+                                } else if used_frac > 0.9 {
+                                    theme.accent_red
+                                } else {
+                                    theme.accent_teal
+                                })),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(cap_label),
+                        )
+                })),
+        )
+        .into_any_element()
+}
+
+/// Full-window dedicated FastDelete workspace.
+pub fn render_fast_delete_workspace(
+    app: &MacrocopyApp,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    let theme = app.theme();
+    let count = app.fast_delete_targets.len();
+    let thread_choices: [(&str, Option<usize>); 4] = [
+        ("Auto", None),
+        ("4 Threads", Some(4)),
+        ("8 Threads", Some(8)),
+        ("16 Threads", Some(16)),
+    ];
+
+    let list_body = if count == 0 {
+        div()
+            .id("fd-empty-drop")
+            .flex()
+            .flex_col()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open_source_picker_for_delete(cx);
+            }))
+            .child(icon_img("stop", 38.0))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text_secondary)
+                    .child("Drop files or folders here for parallel FastDelete"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.accent_teal)
+                    .child("Or click here / + Add Targets to browse folders to shred"),
+            )
+            .into_any_element()
+    } else {
+        uniform_list(
+            "fd-targets-list",
+            count,
+            cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+                let theme = this.theme();
+                let mut rows = Vec::with_capacity(range.len());
+                for ix in range {
+                    let Some(path) = this.fast_delete_targets.get(ix) else {
+                        continue;
+                    };
+                    let is_dir = path.is_dir();
+                    let ext = path.extension().and_then(|e| e.to_str());
+                    let rm_path = path.clone();
+                    rows.push(
+                        div()
+                            .id(("fd-row", ix))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .h(px(30.0))
+                            .px_4()
+                            .gap_2()
+                            .bg(if ix % 2 == 1 {
+                                theme.bg_row_alt
+                            } else {
+                                theme.bg_app
+                            })
+                            .border_b_1()
+                            .border_color(theme.bg_panel)
+                            .hover(|s| s.bg(theme.bg_hover))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(if is_dir {
+                                        icon_img("papirus:folder", 16.0)
+                                    } else {
+                                        papirus_file_icon(ext, 16.0)
+                                    })
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_xs()
+                                            .text_color(theme.text_primary)
+                                            .child(path.display().to_string()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(("fd-rm", ix))
+                                    .px_1p5()
+                                    .cursor_pointer()
+                                    .text_xs()
+                                    .text_color(theme.text_muted)
+                                    .hover(|s| s.text_color(theme.accent_red))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.fast_delete_targets.retain(|p| p != &rm_path);
+                                        this.fast_delete_armed = false;
+                                        cx.notify();
+                                    }))
+                                    .child("×"),
+                            ),
+                    );
+                }
+                rows
+            }),
+        )
+        .size_full()
+        .into_any_element()
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .bg(theme.bg_app)
+        .overflow_hidden()
+        // Dedicated FastDelete Command Bar
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px_4()
+                .py_3()
+                .bg(theme.bg_panel)
+                .border_b_1()
+                .border_color(theme.border)
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_img("stop", 22.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.text_primary)
+                                        .child("FastDelete — Multi-Threaded Parallel Deletion"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_muted)
+                                        .child("Bypasses Recycle Bin, clears read-only flags & handles paths > 260 chars in parallel."),
+                                ),
+                        ),
                 )
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
+                        .child(
+                            div()
+                                .id("fd-add-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .px_3()
+                                .py_1p5()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text_primary)
+                                .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_source_picker_for_delete(cx);
+                                }))
+                                .child(icon_img("papirus:folder", 15.0))
+                                .child("+ Add Targets"),
+                        )
                         .when(!app.fast_delete_armed, |el| {
                             el.child(
                                 div()
-                                    .id("tool-fd-arm")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_sm()
+                                    .id("fd-arm-btn")
+                                    .px_3p5()
+                                    .py_1p5()
+                                    .rounded_md()
                                     .cursor_pointer()
-                                    .bg(theme.bg_panel)
+                                    .bg(theme.bg_card)
                                     .border_1()
                                     .border_color(theme.accent_red)
                                     .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::BOLD)
                                     .text_color(theme.accent_red)
                                     .hover(|s| s.bg(theme.bg_hover))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.tool_busy && !this.queue.is_empty() {
+                                        if !this.tool_busy && !this.fast_delete_targets.is_empty() {
                                             this.fast_delete_armed = true;
                                             cx.notify();
                                         }
                                     }))
-                                    .child("Arm FastDelete..."),
+                                    .child(format!("Arm FastDelete ({count})")),
                             )
                         })
                         .when(app.fast_delete_armed, |el| {
                             el.child(
                                 div()
-                                    .id("tool-fd-cancel")
+                                    .id("fd-cancel-arm")
                                     .px_2p5()
-                                    .py_1()
-                                    .rounded_sm()
+                                    .py_1p5()
+                                    .rounded_md()
                                     .cursor_pointer()
-                                    .bg(theme.bg_panel)
+                                    .bg(theme.bg_card)
                                     .border_1()
                                     .border_color(theme.border)
                                     .text_xs()
@@ -129,123 +433,289 @@ pub fn render_tools_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> A
                             )
                             .child(
                                 div()
-                                    .id("tool-fd-exec")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_sm()
+                                    .id("fd-confirm-exec")
+                                    .px_3p5()
+                                    .py_1p5()
+                                    .rounded_md()
                                     .cursor_pointer()
                                     .bg(theme.accent_red)
                                     .text_xs()
                                     .font_weight(FontWeight::BOLD)
-                                    .text_color(theme.bg_app)
+                                    .text_color(theme.titlebar_text)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.run_fast_delete(cx);
                                     }))
-                                    .child(format!("Permanently Delete ({})", plan.enabled_files)),
+                                    .child(format!("Permanently Delete ({count})")),
                             )
                         }),
                 ),
-        );
-
-    // Drive selector shared by Formatter & FATSorter (safely flags OS system volume)
-    let drive_pills =
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_1p5()
-            .children(app.volumes.iter().enumerate().map(|(i, vol)| {
-                let is_safe = validate_format_target(&vol.path).is_ok();
-                let selected = app.tool_volume.as_ref() == Some(&vol.path);
-                let vpath = vol.path.clone();
-                let free_str = vol
-                    .total_bytes
-                    .map(|b| format!(" ({})", format_bytes(b)))
-                    .unwrap_or_default();
-
-                div()
-                    .id(("tool-vol", i))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .bg(if selected {
-                        theme.accent_teal_soft
-                    } else {
-                        theme.bg_panel
-                    })
-                    .border_1()
-                    .border_color(if !is_safe {
-                        theme.border
-                    } else if selected {
-                        theme.accent_teal
-                    } else {
-                        theme.border
-                    })
-                    .text_xs()
-                    .text_color(if !is_safe {
-                        theme.text_muted
-                    } else if selected {
-                        theme.accent_teal
-                    } else {
-                        theme.text_primary
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if is_safe {
-                            this.tool_volume = Some(vpath.clone());
-                            this.format_armed = false;
-                            cx.notify();
-                        }
-                    }))
-                    .child(icon_img("papirus:drive", 15.0))
-                    .child(SharedString::from(if is_safe {
-                        format!("{}{}", vol.label, free_str)
-                    } else {
-                        format!("{} [OS Locked]", vol.label)
-                    }))
-            }));
-
-    let selected_vol_str = app
-        .tool_volume
-        .as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "Select a non-system drive above".to_string());
-
-    // --- 2. GUIFormat-style Disk Formatter ---
-    let formatter_sec = div()
-        .flex()
-        .flex_col()
-        .w_full()
-        .px_4()
-        .py_3()
-        .gap_2p5()
-        .border_b_1()
-        .border_color(theme.border)
-        .child(section_hdr(
-            "papirus:drive",
-            "Disk Formatter (GUIFormat-style FAT32 > 32 GB, exFAT, NTFS)",
-            "Pure-Rust FAT32 formatter up to 2 TB for legacy consoles, SD cards & flashcarts. System drive locked.",
-        ))
-        .child(drive_pills)
+        )
+        // Thread tuning + clear strip
         .child(
             div()
                 .flex()
-                .flex_wrap()
                 .items_center()
-                .gap_3()
+                .justify_between()
+                .h(px(34.0))
+                .px_4()
+                .bg(theme.bg_app)
+                .border_b_1()
+                .border_color(theme.border)
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_1()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text_muted)
+                                .mr_1()
+                                .child("Workers:"),
+                        )
+                        .children(thread_choices.iter().enumerate().map(|(i, &(lbl, val))| {
+                            let active = app.fast_delete_threads == val;
+                            div()
+                                .id(("fd-thr", i))
+                                .px_2()
+                                .py_0p5()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if active {
+                                    theme.accent_teal_soft
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .text_xs()
+                                .text_color(if active {
+                                    theme.accent_teal
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.fast_delete_threads = val;
+                                    cx.notify();
+                                }))
+                                .child(lbl)
+                        })),
+                )
+                .when(count > 0, |el| {
+                    el.child(
+                        div()
+                            .id("fd-clear-all")
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(theme.accent_red)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.fast_delete_targets.clear();
+                                this.fast_delete_armed = false;
+                                cx.notify();
+                            }))
+                            .child("Clear List"),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(list_body),
+        )
+        .when_some(app.tool_status.clone(), |el, msg| {
+            el.child(
+                div()
+                    .px_4()
+                    .py_2()
+                    .bg(theme.bg_panel)
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if app.tool_busy {
+                        theme.accent_amber
+                    } else {
+                        theme.accent_teal
+                    })
+                    .child(msg),
+            )
+        })
+        .into_any_element()
+}
+
+/// Full-window dedicated GUIFormat-style Disk Formatter workspace.
+pub fn render_formatter_workspace(
+    app: &MacrocopyApp,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    let theme = app.theme();
+    let selected_vol = app
+        .tool_volume
+        .as_ref()
+        .and_then(|p| app.volumes.iter().find(|v| &v.path == p));
+
+    let vol_title = selected_vol
+        .map(|v| v.label.clone())
+        .unwrap_or_else(|| "Select a non-system volume on the left".to_string());
+
+    let fat32_preview = selected_vol.and_then(|v| {
+        if app.format_fs == FilesystemType::Fat32 {
+            v.total_bytes
+                .and_then(|b| compute_fat32_geometry(b, app.format_cluster).ok())
+        } else {
+            None
+        }
+    });
+
+    let form_row = |label: &'static str, content: AnyElement| {
+        div()
+            .flex()
+            .items_center()
+            .w_full()
+            .py_3()
+            .px_5()
+            .border_b_1()
+            .border_color(theme.border)
+            .gap_4()
+            .child(
+                div()
+                    .w(px(165.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text_secondary)
+                    .child(label),
+            )
+            .child(div().flex_1().child(content))
+    };
+
+    div()
+        .flex()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .bg(theme.bg_app)
+        .overflow_hidden()
+        .child(render_drive_column(app, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_5()
+                        .py_3p5()
+                        .bg(theme.bg_panel)
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2p5()
+                                .child(icon_img("papirus:drive", 24.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(theme.text_primary)
+                                                .child("Disk Formatter — GUIFormat FAT32 (> 32 GB up to 2 TB), exFAT & NTFS"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.text_muted)
+                                                .child("Pure-Rust FAT32 formatter built for retro consoles, SD cards, flashcarts & legacy hardware."),
+                                        ),
+                                ),
+                        ),
+                )
+                .child(form_row(
+                    "Selected Drive",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if selected_vol.is_some() {
+                            theme.accent_teal
+                        } else {
+                            theme.text_muted
+                        })
+                        .child(vol_title.clone())
+                        .into_any_element(),
+                ))
+                .child(form_row(
+                    "File System",
+                    div()
+                        .flex()
+                        .gap_2()
                         .children(FilesystemType::all().iter().enumerate().map(|(i, &fs)| {
                             let active = app.format_fs == fs;
                             div()
-                                .id(("fmt-fs", i))
-                                .px_2()
-                                .py_0p5()
+                                .id(("fmt-ws-fs", i))
+                                .px_3()
+                                .py_1p5()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if active {
+                                    theme.accent_teal_soft
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_1()
+                                .border_color(if active {
+                                    theme.accent_teal
+                                } else {
+                                    theme.border
+                                })
+                                .text_xs()
+                                .font_weight(if active {
+                                    FontWeight::BOLD
+                                } else {
+                                    FontWeight::MEDIUM
+                                })
+                                .text_color(if active {
+                                    theme.accent_teal
+                                } else {
+                                    theme.text_primary
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.format_fs = fs;
+                                    this.format_armed = false;
+                                    cx.notify();
+                                }))
+                                .child(fs.label())
+                        }))
+                        .into_any_element(),
+                ))
+                .child(form_row(
+                    "Allocation Unit Size",
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .children(ClusterSize::all().iter().enumerate().map(|(i, &cs)| {
+                            let active = app.format_cluster == cs;
+                            div()
+                                .id(("fmt-ws-cs", i))
+                                .px_2p5()
+                                .py_1()
                                 .rounded_sm()
                                 .cursor_pointer()
                                 .bg(if active {
@@ -266,163 +736,293 @@ pub fn render_tools_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> A
                                     theme.text_primary
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.format_fs = fs;
-                                    this.format_armed = false;
-                                    cx.notify();
-                                }))
-                                .child(fs.label())
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .children(ClusterSize::all().iter().enumerate().map(|(i, &cs)| {
-                            let active = app.format_cluster == cs;
-                            div()
-                                .id(("fmt-cs", i))
-                                .px_2()
-                                .py_0p5()
-                                .rounded_sm()
-                                .cursor_pointer()
-                                .bg(if active {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(if active {
-                                    theme.accent_teal
-                                } else {
-                                    theme.border
-                                })
-                                .text_xs()
-                                .text_color(theme.text_secondary)
-                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.format_cluster = cs;
                                     cx.notify();
                                 }))
                                 .child(cs.label())
-                        })),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
+                        }))
+                        .into_any_element(),
+                ))
+                .child(form_row(
+                    "Volume Label",
+                    div()
+                        .id("fmt-label-input")
+                        .flex()
+                        .items_center()
+                        .w(px(260.0))
+                        .h(px(32.0))
+                        .px_2p5()
+                        .rounded_sm()
+                        .bg(theme.bg_panel)
+                        .border_1()
+                        .border_color(theme.border_accent)
+                        .cursor_text()
+                        .track_focus(&app.format_label_focus)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            window.focus(&this.format_label_focus, cx);
+                        }))
+                        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                            this.handle_format_label_key(ev, window, cx);
+                        }))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if app.format_label.is_empty() {
+                                    theme.text_muted
+                                } else {
+                                    theme.text_primary
+                                })
+                                .child(if app.format_label.is_empty() {
+                                    "Click & type label (e.g. RETRO_SD)".to_string()
+                                } else {
+                                    app.format_label.clone()
+                                }),
+                        )
+                        .child(
+                            div()
+                                .w(px(2.0))
+                                .h(px(13.0))
+                                .ml_0p5()
+                                .bg(theme.accent_teal)
+                                .with_animation(
+                                    "fmt-lbl-caret",
+                                    Animation::new(Duration::from_millis(700))
+                                        .repeat()
+                                        .with_easing(bounce(ease_in_out)),
+                                    |el, d| el.opacity(d),
+                                ),
+                        )
+                        .into_any_element(),
+                ))
+                .when_some(fat32_preview, |el, geom| {
+                    el.child(form_row(
+                        "FAT32 Geometry Preview",
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_4()
+                            .text_xs()
+                            .text_color(theme.text_secondary)
+                            .child(format!("Cluster: {} B", geom.sectors_per_cluster as u32 * 512))
+                            .child(format!("Clusters: {}", geom.total_clusters))
+                            .child(format!("FAT Table: {} sectors × 2", geom.fat_size_sectors))
+                            .child("Backup Boot: Sector 6")
+                            .into_any_element(),
+                    ))
+                })
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(theme.text_muted)
-                        .child(format!(
-                            "Target: {} • Label: {} • Quick Format",
-                            selected_vol_str, app.format_label
-                        )),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_5()
+                        .py_4()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.accent_amber)
+                                .child("Warning: Formatting permanently erases all data on the selected volume. Run as Administrator on Windows."),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .when(!app.format_armed, |el| {
+                                    el.child(
+                                        div()
+                                            .id("fmt-ws-arm")
+                                            .px_4()
+                                            .py_2()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_panel)
+                                            .border_1()
+                                            .border_color(theme.accent_amber)
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.accent_amber)
+                                            .hover(|s| s.bg(theme.bg_hover))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if !this.tool_busy && this.tool_volume.is_some() {
+                                                    this.format_armed = true;
+                                                    cx.notify();
+                                                }
+                                            }))
+                                            .child("Arm Format..."),
+                                    )
+                                })
+                                .when(app.format_armed, |el| {
+                                    el.child(
+                                        div()
+                                            .id("fmt-ws-cancel")
+                                            .px_3()
+                                            .py_2()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_panel)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .text_xs()
+                                            .text_color(theme.text_secondary)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.format_armed = false;
+                                                cx.notify();
+                                            }))
+                                            .child("Cancel"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("fmt-ws-exec")
+                                            .px_4()
+                                            .py_2()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.accent_red)
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.titlebar_text)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.run_format_volume(cx);
+                                            }))
+                                            .child(SharedString::from(format!(
+                                                "Erase & Format {vol_title}"
+                                            ))),
+                                    )
+                                }),
+                        ),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .when(!app.format_armed, |el| {
-                            el.child(
-                                div()
-                                    .id("tool-fmt-arm")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_sm()
-                                    .cursor_pointer()
-                                    .bg(theme.bg_panel)
-                                    .border_1()
-                                    .border_color(theme.accent_amber)
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.accent_amber)
-                                    .hover(|s| s.bg(theme.bg_hover))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.tool_busy && this.tool_volume.is_some() {
-                                            this.format_armed = true;
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child("Arm Format..."),
-                            )
-                        })
-                        .when(app.format_armed, |el| {
-                            el.child(
-                                div()
-                                    .id("tool-fmt-cancel")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_sm()
-                                    .cursor_pointer()
-                                    .bg(theme.bg_panel)
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .text_xs()
-                                    .text_color(theme.text_secondary)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.format_armed = false;
-                                        cx.notify();
-                                    }))
-                                    .child("Cancel"),
-                            )
-                            .child(
-                                div()
-                                    .id("tool-fmt-exec")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_sm()
-                                    .cursor_pointer()
-                                    .bg(theme.accent_red)
-                                    .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(theme.bg_app)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.run_format_volume(cx);
-                                    }))
-                                    .child(format!("Erase & Format {selected_vol_str}")),
-                            )
-                        }),
-                ),
-        );
+                .child(div().flex_1())
+                .when_some(app.tool_status.clone(), |el, msg| {
+                    el.child(
+                        div()
+                            .px_5()
+                            .py_2p5()
+                            .bg(theme.bg_panel)
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if app.tool_busy {
+                                theme.accent_amber
+                            } else {
+                                theme.accent_teal
+                            })
+                            .child(msg),
+                    )
+                }),
+        )
+        .into_any_element()
+}
 
-    // --- 3. FATSorter Section ---
-    let fatsort_sec = div()
+/// Full-window dedicated FATSorter workspace.
+pub fn render_fatsorter_workspace(
+    app: &MacrocopyApp,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    let theme = app.theme();
+    let selected_vol = app
+        .tool_volume
+        .as_ref()
+        .and_then(|p| app.volumes.iter().find(|v| &v.path == p));
+
+    let vol_title = selected_vol
+        .map(|v| v.label.clone())
+        .unwrap_or_else(|| "Select a FAT32 volume on the left".to_string());
+
+    let form_row = |label: &'static str, content: AnyElement| {
+        div()
+            .flex()
+            .items_center()
+            .w_full()
+            .py_3()
+            .px_5()
+            .border_b_1()
+            .border_color(theme.border)
+            .gap_4()
+            .child(
+                div()
+                    .w(px(165.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text_secondary)
+                    .child(label),
+            )
+            .child(div().flex_1().child(content))
+    };
+
+    div()
         .flex()
-        .flex_col()
+        .flex_1()
+        .min_h_0()
         .w_full()
-        .px_4()
-        .py_3()
-        .gap_2p5()
-        .border_b_1()
-        .border_color(theme.border)
-        .child(section_hdr(
-            "sync",
-            "FATSorter — Physical FAT32 Directory Table Sorter",
-            "Reorders physical FAT32 directory entries (preserving LFN + 8.3 SFN & dot entries) for legacy devices.",
-        ))
+        .bg(theme.bg_app)
+        .overflow_hidden()
+        .child(render_drive_column(app, cx))
         .child(
             div()
                 .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
                         .items_center()
-                        .gap_1p5()
+                        .gap_2p5()
+                        .px_5()
+                        .py_3p5()
+                        .bg(theme.bg_panel)
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(icon_img("sync", 24.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.text_primary)
+                                        .child("FATSorter — Physical FAT32 Directory Table Sorter"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_muted)
+                                        .child("Physically reorders FAT32 directory entries so legacy consoles, flashcarts & car stereos list files in order."),
+                                ),
+                        ),
+                )
+                .child(form_row(
+                    "Selected FAT32 Volume",
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if selected_vol.is_some() {
+                            theme.accent_teal
+                        } else {
+                            theme.text_muted
+                        })
+                        .child(vol_title)
+                        .into_any_element(),
+                ))
+                .child(form_row(
+                    "Sort Order",
+                    div()
+                        .flex()
+                        .gap_2()
                         .children(FatSortOrder::all().iter().enumerate().map(|(i, &ord)| {
                             let active = app.fatsort_opts.order == ord;
                             div()
-                                .id(("fs-ord", i))
-                                .px_2()
-                                .py_0p5()
+                                .id(("fs-ws-ord", i))
+                                .px_3()
+                                .py_1p5()
                                 .rounded_sm()
                                 .cursor_pointer()
                                 .bg(if active {
@@ -437,96 +1037,153 @@ pub fn render_tools_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> A
                                     theme.border
                                 })
                                 .text_xs()
-                                .text_color(theme.text_primary)
+                                .font_weight(if active {
+                                    FontWeight::BOLD
+                                } else {
+                                    FontWeight::MEDIUM
+                                })
+                                .text_color(if active {
+                                    theme.accent_teal
+                                } else {
+                                    theme.text_primary
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.fatsort_opts.order = ord;
                                     cx.notify();
                                 }))
                                 .child(ord.label())
                         }))
+                        .into_any_element(),
+                ))
+                .child(form_row(
+                    "Directory Rules",
+                    div()
+                        .flex()
+                        .gap_3()
                         .child(
                             div()
-                                .id("fs-folders-first")
-                                .px_2()
-                                .py_0p5()
-                                .rounded_sm()
+                                .id("fs-ws-folders")
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .cursor_pointer()
-                                .bg(if app.fatsort_opts.folders_first {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_xs()
-                                .text_color(theme.text_secondary)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.fatsort_opts.folders_first =
                                         !this.fatsort_opts.folders_first;
                                     cx.notify();
                                 }))
-                                .child(if app.fatsort_opts.folders_first {
-                                    "Folders First ✓"
-                                } else {
-                                    "Folders First"
-                                }),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .w(px(14.0))
+                                        .h(px(14.0))
+                                        .rounded_sm()
+                                        .bg(if app.fatsort_opts.folders_first {
+                                            theme.accent_teal
+                                        } else {
+                                            theme.bg_panel
+                                        })
+                                        .border_1()
+                                        .border_color(theme.border_accent)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.bg_app)
+                                        .child(if app.fatsort_opts.folders_first {
+                                            "x"
+                                        } else {
+                                            ""
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_primary)
+                                        .child("Sort folders before files"),
+                                ),
                         )
                         .child(
                             div()
-                                .id("fs-recursive")
-                                .px_2()
-                                .py_0p5()
-                                .rounded_sm()
+                                .id("fs-ws-rec")
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .cursor_pointer()
-                                .bg(if app.fatsort_opts.recursive {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_xs()
-                                .text_color(theme.text_secondary)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.fatsort_opts.recursive = !this.fatsort_opts.recursive;
                                     cx.notify();
                                 }))
-                                .child(if app.fatsort_opts.recursive {
-                                    "Recursive ✓"
-                                } else {
-                                    "Recursive"
-                                }),
-                        ),
-                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .w(px(14.0))
+                                        .h(px(14.0))
+                                        .rounded_sm()
+                                        .bg(if app.fatsort_opts.recursive {
+                                            theme.accent_teal
+                                        } else {
+                                            theme.bg_panel
+                                        })
+                                        .border_1()
+                                        .border_color(theme.border_accent)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.bg_app)
+                                        .child(if app.fatsort_opts.recursive { "x" } else { "" }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_primary)
+                                        .child("Sort all subdirectories recursively"),
+                                ),
+                        )
+                        .into_any_element(),
+                ))
+                .child(form_row(
+                    "Integrity Guarantees",
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child("Atomically keeps Long File Name (LFN 0x0F) entries bound to their 8.3 SFN entry, pins Volume Label + `.` / `..`, and compacts deleted slots.")
+                        .into_any_element(),
+                ))
                 .child(
                     div()
                         .flex()
                         .items_center()
+                        .justify_end()
                         .gap_2()
+                        .px_5()
+                        .py_4()
                         .child(
                             div()
-                                .id("tool-fs-dry")
-                                .px_2p5()
-                                .py_1()
-                                .rounded_sm()
+                                .id("fs-ws-dry")
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme.bg_panel)
                                 .border_1()
                                 .border_color(theme.border)
                                 .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_primary)
                                 .hover(|s| s.bg(theme.bg_hover))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(true, cx);
                                 }))
-                                .child("Dry Run"),
+                                .child("Preview (Dry Run)"),
                         )
                         .child(
                             div()
-                                .id("tool-fs-exec")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
+                                .id("fs-ws-exec")
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme.accent_teal)
                                 .text_xs()
@@ -536,37 +1193,28 @@ pub fn render_tools_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> A
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(false, cx);
                                 }))
-                                .child("Sort FAT32"),
+                                .child("Sort FAT32 Volume"),
                         ),
-                ),
-        );
-
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .w_full()
-        .bg(theme.bg_app)
-        .overflow_hidden()
-        .child(fast_delete_sec)
-        .child(formatter_sec)
-        .child(fatsort_sec)
-        .when_some(app.tool_status.clone(), |el, msg| {
-            el.child(
-                div()
-                    .px_4()
-                    .py_2p5()
-                    .bg(theme.bg_panel)
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if busy {
-                        theme.accent_amber
-                    } else {
-                        theme.accent_teal
-                    })
-                    .child(msg),
-            )
-        })
+                )
+                .child(div().flex_1())
+                .when_some(app.tool_status.clone(), |el, msg| {
+                    el.child(
+                        div()
+                            .px_5()
+                            .py_2p5()
+                            .bg(theme.bg_panel)
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if app.tool_busy {
+                                theme.accent_amber
+                            } else {
+                                theme.accent_teal
+                            })
+                            .child(msg),
+                    )
+                }),
+        )
         .into_any_element()
 }

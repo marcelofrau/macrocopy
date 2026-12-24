@@ -265,11 +265,35 @@ impl Tr {
         }
     }
 
-    pub fn tab_tools(self) -> &'static str {
+    pub fn section_transfer(self) -> &'static str {
         match self.0 {
-            Language::English => "Disk Tools",
-            Language::Portuguese => "Ferramentas",
-            Language::Spanish => "Herramientas",
+            Language::English => "File Transfer",
+            Language::Portuguese => "Transferência",
+            Language::Spanish => "Transferencia",
+        }
+    }
+
+    pub fn section_fast_delete(self) -> &'static str {
+        match self.0 {
+            Language::English => "FastDelete",
+            Language::Portuguese => "FastDelete",
+            Language::Spanish => "FastDelete",
+        }
+    }
+
+    pub fn section_formatter(self) -> &'static str {
+        match self.0 {
+            Language::English => "Disk Formatter",
+            Language::Portuguese => "Formatador",
+            Language::Spanish => "Formateador",
+        }
+    }
+
+    pub fn section_fatsorter(self) -> &'static str {
+        match self.0 {
+            Language::English => "FATSorter",
+            Language::Portuguese => "FATSorter",
+            Language::Spanish => "FATSorter",
         }
     }
 

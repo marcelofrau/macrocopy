@@ -669,11 +669,28 @@ pub fn render_source_picker_modal(
                                         .text_color(theme.bg_app)
                                         .hover(|s| s.opacity(0.9))
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.add_selected_from_browser(cx);
+                                            if this.source_picker_for_delete {
+                                                this.add_selected_for_delete(cx);
+                                            } else {
+                                                this.add_selected_from_browser(cx);
+                                            }
                                             this.close_source_picker(cx);
                                         }))
-                                        .child(icon_img("copy", 14.0))
-                                        .child(if selected_count > 0 {
+                                        .child(icon_img(
+                                            if app.source_picker_for_delete {
+                                                "stop"
+                                            } else {
+                                                "copy"
+                                            },
+                                            14.0,
+                                        ))
+                                        .child(if app.source_picker_for_delete {
+                                            if selected_count > 0 {
+                                                format!("Add {selected_count} to FastDelete")
+                                            } else {
+                                                "Add Current Folder to FastDelete".to_string()
+                                            }
+                                        } else if selected_count > 0 {
                                             format!("Add {selected_count} Selected to Queue")
                                         } else {
                                             "Add Current Folder to Queue".to_string()

@@ -1,4 +1,4 @@
-//! Visual themes blending Windows XP glossy tactility with Severance (Lumon MDR) palettes.
+//! Visual themes blending Windows XP / 95 vibrant titlebars with Severance (Lumon MDR) palettes.
 
 use gpui::{Hsla, Rgba, rgb, rgba};
 use macrocopy_core::job::ThemeMode;
@@ -23,6 +23,14 @@ pub struct Theme {
     pub accent_green: Rgba,
     pub accent_red: Rgba,
     pub accent_blue: Rgba,
+    // Vibrant Windows XP / 95-inspired gradient titlebar tokens
+    pub titlebar_start: Hsla,
+    pub titlebar_end: Hsla,
+    pub titlebar_text: Rgba,
+    pub titlebar_muted: Rgba,
+    pub titlebar_hover: Rgba,
+    pub titlebar_border: Rgba,
+    // Live chart colors
     pub chart_line: Hsla,
     pub chart_fill_top: Hsla,
     pub chart_fill_bot: Hsla,
@@ -51,6 +59,12 @@ impl Theme {
                 accent_green: rgb(0x34d399),
                 accent_red: rgb(0xf87171),
                 accent_blue: rgb(0x38bdf8),
+                titlebar_start: rgb(0x0c4a7a).into(),
+                titlebar_end: rgb(0x0f8b8d).into(),
+                titlebar_text: rgb(0xffffff),
+                titlebar_muted: rgb(0xb8ecf2),
+                titlebar_hover: rgba(0xffffff26),
+                titlebar_border: rgb(0x22a6b3),
                 chart_line: rgb(0x5eead4).into(),
                 chart_fill_top: rgba(0x2dd4bf55).into(),
                 chart_fill_bot: rgba(0x2dd4bf05).into(),
@@ -75,6 +89,13 @@ impl Theme {
                 accent_green: rgb(0x059669),
                 accent_red: rgb(0xdc2626),
                 accent_blue: rgb(0x0284c7),
+                // Classic Windows XP Luna Royal Blue vibrant gradient!
+                titlebar_start: rgb(0x094bc4).into(),
+                titlebar_end: rgb(0x2a8af7).into(),
+                titlebar_text: rgb(0xffffff),
+                titlebar_muted: rgb(0xd6ebff),
+                titlebar_hover: rgba(0xffffff30),
+                titlebar_border: rgb(0x073da3),
                 chart_line: rgb(0x0d9488).into(),
                 chart_fill_top: rgba(0x0d948844).into(),
                 chart_fill_bot: rgba(0x0d948806).into(),
@@ -99,6 +120,12 @@ impl Theme {
                 accent_green: rgb(0x4ade80),
                 accent_red: rgb(0xfb7185),
                 accent_blue: rgb(0x60a5fa),
+                titlebar_start: rgb(0x064e44).into(),
+                titlebar_end: rgb(0x0f9b86).into(),
+                titlebar_text: rgb(0xe8fffb),
+                titlebar_muted: rgb(0x9ff5e8),
+                titlebar_hover: rgba(0xffffff24),
+                titlebar_border: rgb(0x2dd4bf),
                 chart_line: rgb(0x67f8e0).into(),
                 chart_fill_top: rgba(0x52f2d858).into(),
                 chart_fill_bot: rgba(0x52f2d806).into(),
