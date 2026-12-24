@@ -73,6 +73,9 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                 .child(
                     div()
                         .id("q-check-all")
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
                         .px_2p5()
                         .py_1p5()
                         .rounded_md()
@@ -86,11 +89,15 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_all_queue_enabled(true, cx);
                         }))
+                        .child(icon_img("check-all", 15.0))
                         .child(tr.check_all()),
                 )
                 .child(
                     div()
                         .id("q-uncheck-all")
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
                         .px_2p5()
                         .py_1p5()
                         .rounded_md()
@@ -104,6 +111,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_all_queue_enabled(false, cx);
                         }))
+                        .child(icon_img("uncheck-all", 15.0))
                         .child(tr.uncheck_all()),
                 )
                 .when(error_count > 0 && !is_running, |el| {
@@ -132,6 +140,9 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                     el.child(
                         div()
                             .id("q-clear-all")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
                             .px_2p5()
                             .py_1p5()
                             .rounded_md()
@@ -145,6 +156,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.clear_queue(cx);
                             }))
+                            .child(icon_img("clear", 15.0))
                             .child(tr.clear()),
                     )
                 }),
@@ -185,7 +197,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                     this.open_source_picker(cx);
                 }
             }))
-            .child(icon_img("bin", 40.0))
+            .child(icon_img("target", 44.0))
             .child(
                 div()
                     .text_sm()

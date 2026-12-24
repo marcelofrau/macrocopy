@@ -283,7 +283,7 @@ pub fn render_fast_delete_workspace(
             .on_click(cx.listener(|this, _, _, cx| {
                 this.open_source_picker_for_delete(cx);
             }))
-            .child(icon_img("stop", 38.0))
+            .child(icon_img("fast-delete", 44.0))
             .child(
                 div()
                     .text_sm()
@@ -403,7 +403,7 @@ pub fn render_fast_delete_workspace(
                         .flex()
                         .items_center()
                         .gap_2p5()
-                        .child(icon_img("stop", 22.0))
+                        .child(icon_img("fast-delete", 26.0))
                         .child(
                             div()
                                 .flex()
@@ -448,13 +448,16 @@ pub fn render_fast_delete_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker_for_delete(cx);
                                 }))
-                                .child(icon_img("papirus:folder", 17.0))
-                                .child("+ Add Targets"),
+                                .child(icon_img("add", 17.0))
+                                .child("Add Targets"),
                         )
                         .when(!app.fast_delete_armed, |el| {
                             el.child(
                                 div()
                                     .id("fd-arm-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
                                     .px_4()
                                     .py_2()
                                     .rounded_md()
@@ -472,6 +475,7 @@ pub fn render_fast_delete_workspace(
                                             cx.notify();
                                         }
                                     }))
+                                    .child(icon_img("fast-delete", 17.0))
                                     .child(format!("Arm FastDelete ({count})")),
                             )
                         })
@@ -479,6 +483,9 @@ pub fn render_fast_delete_workspace(
                             el.child(
                                 div()
                                     .id("fd-cancel-arm")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
                                     .px_3p5()
                                     .py_2()
                                     .rounded_md()
@@ -492,11 +499,15 @@ pub fn render_fast_delete_workspace(
                                         this.fast_delete_armed = false;
                                         cx.notify();
                                     }))
+                                    .child(icon_img("close", 15.0))
                                     .child("Cancel"),
                             )
                             .child(
                                 div()
                                     .id("fd-confirm-exec")
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
                                     .px_4()
                                     .py_2()
                                     .rounded_md()
@@ -508,6 +519,7 @@ pub fn render_fast_delete_workspace(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.run_fast_delete(cx);
                                     }))
+                                    .child(icon_img("fast-delete", 17.0))
                                     .child(format!("Permanently Delete ({count})")),
                             )
                         }),
@@ -567,14 +579,25 @@ pub fn render_fast_delete_workspace(
                     el.child(
                         div()
                             .id("fd-clear-all")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_md()
                             .cursor_pointer()
+                            .bg(theme.bg_panel)
+                            .border_1()
+                            .border_color(theme.border)
                             .text_xs()
                             .text_color(theme.accent_red)
+                            .hover(|s| s.bg(theme.bg_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.fast_delete_targets.clear();
                                 this.fast_delete_armed = false;
                                 cx.notify();
                             }))
+                            .child(icon_img("clear", 14.0))
                             .child("Clear List"),
                     )
                 }),
@@ -686,7 +709,7 @@ pub fn render_formatter_workspace(
                                 .flex()
                                 .items_center()
                                 .gap_2p5()
-                                .child(icon_img("papirus:drive", 24.0))
+                                .child(icon_img("disk-format", 26.0))
                                 .child(
                                     div()
                                         .flex()
@@ -896,6 +919,9 @@ pub fn render_formatter_workspace(
                                     el.child(
                                         div()
                                             .id("fmt-ws-arm")
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
                                             .px_5()
                                             .py_2p5()
                                             .rounded_md()
@@ -913,6 +939,7 @@ pub fn render_formatter_workspace(
                                                     cx.notify();
                                                 }
                                             }))
+                                            .child(icon_img("disk-format", 18.0))
                                             .child("Arm Format..."),
                                     )
                                 })
@@ -920,24 +947,31 @@ pub fn render_formatter_workspace(
                                     el.child(
                                         div()
                                             .id("fmt-ws-cancel")
-                                            .px_3()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_3p5()
                                             .py_2()
                                             .rounded_md()
                                             .cursor_pointer()
                                             .bg(theme.bg_panel)
                                             .border_1()
                                             .border_color(theme.border)
-                                            .text_xs()
+                                            .text_sm()
                                             .text_color(theme.text_secondary)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.format_armed = false;
                                                 cx.notify();
                                             }))
+                                            .child(icon_img("close", 15.0))
                                             .child("Cancel"),
                                     )
                                     .child(
                                         div()
                                             .id("fmt-ws-exec")
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
                                             .px_5()
                                             .py_2p5()
                                             .rounded_md()
@@ -949,6 +983,7 @@ pub fn render_formatter_workspace(
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.run_format_volume(cx);
                                             }))
+                                            .child(icon_img("disk-format", 18.0))
                                             .child(SharedString::from(format!(
                                                 "Erase & Format {vol_title}"
                                             ))),
@@ -1042,7 +1077,7 @@ pub fn render_fatsorter_workspace(
                         .bg(theme.bg_panel)
                         .border_b_1()
                         .border_color(theme.border)
-                        .child(icon_img("sync", 24.0))
+                        .child(icon_img("fat-sorter", 26.0))
                         .child(
                             div()
                                 .flex()
@@ -1225,6 +1260,9 @@ pub fn render_fatsorter_workspace(
                         .child(
                             div()
                                 .id("fs-ws-dry")
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .px_4()
                                 .py_2p5()
                                 .rounded_md()
@@ -1239,11 +1277,15 @@ pub fn render_fatsorter_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(true, cx);
                                 }))
+                                .child(icon_img("dry-run", 17.0))
                                 .child("Preview (Dry Run)"),
                         )
                         .child(
                             div()
                                 .id("fs-ws-exec")
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .px_5()
                                 .py_2p5()
                                 .rounded_md()
@@ -1256,6 +1298,7 @@ pub fn render_fatsorter_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(false, cx);
                                 }))
+                                .child(icon_img("fat-sorter", 17.0))
                                 .child("Sort FAT32 Volume"),
                         ),
                 )

@@ -131,7 +131,8 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .w(px(84.0))
+                                .gap_1p5()
+                                .w(px(106.0))
                                 .px_3()
                                 .py_1p5()
                                 .rounded_md()
@@ -146,6 +147,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker(cx);
                                 }))
+                                .child(icon_img("source", 16.0))
                                 .child(tr.source()),
                         )
                         .child(
@@ -192,7 +194,8 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .w(px(84.0))
+                                .gap_1p5()
+                                .w(px(106.0))
                                 .px_3()
                                 .py_1p5()
                                 .rounded_md()
@@ -207,6 +210,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))
+                                .child(icon_img("target", 16.0))
                                 .child(tr.target()),
                         )
                         .child(
@@ -378,6 +382,9 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                 .child(
                     div()
                         .id("cmd-conflict-btn")
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
                         .px_3()
                         .py_2()
                         .rounded_md()
@@ -392,6 +399,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cycle_conflict_policy(cx);
                         }))
+                        .child(icon_img("conflict", 16.0))
                         .child(SharedString::from(
                             tr.conflict_label(app.options.conflict_policy),
                         )),

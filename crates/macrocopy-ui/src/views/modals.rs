@@ -203,6 +203,9 @@ pub fn render_conflict_modal(
                         .child(
                             div()
                                 .id("conflict-skip-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
                                 .px_4()
                                 .py_2()
                                 .rounded_md()
@@ -217,11 +220,15 @@ pub fn render_conflict_modal(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Skip, cx);
                                 }))
+                                .child(icon_img("skip", 16.0))
                                 .child("Skip"),
                         )
                         .child(
                             div()
                                 .id("conflict-rename-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
                                 .px_4()
                                 .py_2()
                                 .rounded_md()
@@ -233,11 +240,15 @@ pub fn render_conflict_modal(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Rename, cx);
                                 }))
+                                .child(icon_img("rename", 16.0))
                                 .child("Auto-Rename"),
                         )
                         .child(
                             div()
                                 .id("conflict-overwrite-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
                                 .px_5()
                                 .py_2()
                                 .rounded_md()
@@ -249,6 +260,7 @@ pub fn render_conflict_modal(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Overwrite, cx);
                                 }))
+                                .child(icon_img("overwrite", 16.0))
                                 .child("Overwrite"),
                         ),
                 ),
@@ -540,6 +552,9 @@ pub fn render_target_picker_modal(
                                 .child(
                                     div()
                                         .id("tp-paste-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_3p5()
                                         .py_2()
                                         .rounded_md()
@@ -565,11 +580,15 @@ pub fn render_target_picker_modal(
                                                 cx.notify();
                                             }
                                         }))
+                                        .child(icon_img("paste", 15.0))
                                         .child(tr.paste()),
                                 )
                                 .child(
                                     div()
                                         .id("tp-clear-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_3()
                                         .py_2()
                                         .rounded_md()
@@ -589,6 +608,7 @@ pub fn render_target_picker_modal(
                                             window.focus(&this.target_picker_focus, cx);
                                             cx.notify();
                                         }))
+                                        .child(icon_img("clear", 15.0))
                                         .child(tr.clear()),
                                 ),
                         )
@@ -770,8 +790,8 @@ pub fn render_target_picker_modal(
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.start_new_folder_prompt(window, cx);
                                 }))
-                                .child(icon_img("papirus:folder", 17.0))
-                                .child(tr.new_folder_btn()),
+                                .child(icon_img("new-folder", 18.0))
+                                .child(tr.new_folder_btn().trim_start_matches("+ ")),
                         )
                         .child(
                             div()
@@ -781,6 +801,9 @@ pub fn render_target_picker_modal(
                                 .child(
                                     div()
                                         .id("tp-cancel-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_4()
                                         .py_2()
                                         .rounded_md()
@@ -796,11 +819,15 @@ pub fn render_target_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.close_target_picker(cx);
                                         }))
+                                        .child(icon_img("close", 15.0))
                                         .child(tr.cancel()),
                                 )
                                 .child(
                                     div()
                                         .id("tp-confirm-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_5()
                                         .py_2()
                                         .rounded_md()
@@ -813,6 +840,7 @@ pub fn render_target_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.confirm_target_picker(cx);
                                         }))
+                                        .child(icon_img("target", 17.0))
                                         .child(tr.set_target_btn()),
                                 ),
                         ),
@@ -1311,6 +1339,9 @@ pub fn render_global_settings_modal(
                         .child(
                             div()
                                 .id("close-global-settings-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
                                 .px_5()
                                 .py_2()
                                 .rounded_md()
@@ -1324,6 +1355,7 @@ pub fn render_global_settings_modal(
                                     this.show_global_settings = false;
                                     cx.notify();
                                 }))
+                                .child(icon_img("done", 16.0))
                                 .child(tr.close()),
                         ),
                 ),
@@ -1661,6 +1693,9 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 .child(
                                     div()
                                         .id("close-about-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_5()
                                         .py_2()
                                         .rounded_md()
@@ -1674,6 +1709,7 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                             this.show_about = false;
                                             cx.notify();
                                         }))
+                                        .child(icon_img("close", 15.0))
                                         .child(tr.close()),
                                 ),
                         ),

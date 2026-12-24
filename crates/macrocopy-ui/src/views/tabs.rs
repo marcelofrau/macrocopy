@@ -278,6 +278,9 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .child(
                     div()
                         .id("clear-log-btn")
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
                         .px_3()
                         .py_1()
                         .rounded_md()
@@ -291,6 +294,7 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                             this.activity_log.clear();
                             cx.notify();
                         }))
+                        .child(icon_img("clear", 14.0))
                         .child("Clear Log"),
                 ),
         )
@@ -353,6 +357,9 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                         .child(
                             div()
                                 .id("open-target-picker-tab-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
                                 .px_4()
                                 .py_2()
                                 .rounded_md()
@@ -365,6 +372,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))
+                                .child(icon_img("target", 17.0))
                                 .child(tr.change_target()),
                         ),
                 ),

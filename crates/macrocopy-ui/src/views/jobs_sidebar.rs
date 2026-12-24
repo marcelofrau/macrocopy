@@ -261,7 +261,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.create_new_job(cx);
                         }))
-                        .child(icon_img("copy", 15.0))
+                        .child(icon_img("new-job", 16.0))
                         .child(tr.new_btn()),
                 ),
         )

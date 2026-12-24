@@ -20,7 +20,7 @@ impl EmbeddedAssets {
             "branding/social-preview.png" => Some(include_bytes!(
                 "../../../assets/branding/social-preview.png"
             )),
-            // Crisp 32x32 action & UI icons
+            // Crisp 32x32 unified 32-icon XP x Severance UI icon set
             "icons/copy.png" => Some(include_bytes!("../../../assets/icons/copy.png")),
             "icons/move.png" => Some(include_bytes!("../../../assets/icons/move.png")),
             "icons/sync.png" => Some(include_bytes!("../../../assets/icons/sync.png")),
@@ -29,6 +29,32 @@ impl EmbeddedAssets {
             "icons/pause.png" => Some(include_bytes!("../../../assets/icons/pause.png")),
             "icons/retry.png" => Some(include_bytes!("../../../assets/icons/retry.png")),
             "icons/stop.png" => Some(include_bytes!("../../../assets/icons/stop.png")),
+            "icons/new-job.png" => Some(include_bytes!("../../../assets/icons/new-job.png")),
+            "icons/source.png" => Some(include_bytes!("../../../assets/icons/source.png")),
+            "icons/target.png" => Some(include_bytes!("../../../assets/icons/target.png")),
+            "icons/new-folder.png" => Some(include_bytes!("../../../assets/icons/new-folder.png")),
+            "icons/globe.png" => Some(include_bytes!("../../../assets/icons/globe.png")),
+            "icons/palette.png" => Some(include_bytes!("../../../assets/icons/palette.png")),
+            "icons/fast-delete.png" => {
+                Some(include_bytes!("../../../assets/icons/fast-delete.png"))
+            }
+            "icons/disk-format.png" => {
+                Some(include_bytes!("../../../assets/icons/disk-format.png"))
+            }
+            "icons/fat-sorter.png" => Some(include_bytes!("../../../assets/icons/fat-sorter.png")),
+            "icons/dry-run.png" => Some(include_bytes!("../../../assets/icons/dry-run.png")),
+            "icons/check-all.png" => Some(include_bytes!("../../../assets/icons/check-all.png")),
+            "icons/uncheck-all.png" => {
+                Some(include_bytes!("../../../assets/icons/uncheck-all.png"))
+            }
+            "icons/clear.png" => Some(include_bytes!("../../../assets/icons/clear.png")),
+            "icons/paste.png" => Some(include_bytes!("../../../assets/icons/paste.png")),
+            "icons/conflict.png" => Some(include_bytes!("../../../assets/icons/conflict.png")),
+            "icons/skip.png" => Some(include_bytes!("../../../assets/icons/skip.png")),
+            "icons/rename.png" => Some(include_bytes!("../../../assets/icons/rename.png")),
+            "icons/overwrite.png" => Some(include_bytes!("../../../assets/icons/overwrite.png")),
+            "icons/add.png" => Some(include_bytes!("../../../assets/icons/add.png")),
+            "icons/close.png" => Some(include_bytes!("../../../assets/icons/close.png")),
             "icons/folder.png" => Some(include_bytes!("../../../assets/icons/folder.png")),
             "icons/file.png" => Some(include_bytes!("../../../assets/icons/file.png")),
             "icons/drive.png" => Some(include_bytes!("../../../assets/icons/drive.png")),
@@ -46,6 +72,42 @@ impl EmbeddedAssets {
             "icons/pause-lg.png" => Some(include_bytes!("../../../assets/icons/pause-lg.png")),
             "icons/retry-lg.png" => Some(include_bytes!("../../../assets/icons/retry-lg.png")),
             "icons/stop-lg.png" => Some(include_bytes!("../../../assets/icons/stop-lg.png")),
+            "icons/new-job-lg.png" => Some(include_bytes!("../../../assets/icons/new-job-lg.png")),
+            "icons/source-lg.png" => Some(include_bytes!("../../../assets/icons/source-lg.png")),
+            "icons/target-lg.png" => Some(include_bytes!("../../../assets/icons/target-lg.png")),
+            "icons/new-folder-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/new-folder-lg.png"))
+            }
+            "icons/globe-lg.png" => Some(include_bytes!("../../../assets/icons/globe-lg.png")),
+            "icons/palette-lg.png" => Some(include_bytes!("../../../assets/icons/palette-lg.png")),
+            "icons/fast-delete-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/fast-delete-lg.png"))
+            }
+            "icons/disk-format-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/disk-format-lg.png"))
+            }
+            "icons/fat-sorter-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/fat-sorter-lg.png"))
+            }
+            "icons/dry-run-lg.png" => Some(include_bytes!("../../../assets/icons/dry-run-lg.png")),
+            "icons/check-all-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/check-all-lg.png"))
+            }
+            "icons/uncheck-all-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/uncheck-all-lg.png"))
+            }
+            "icons/clear-lg.png" => Some(include_bytes!("../../../assets/icons/clear-lg.png")),
+            "icons/paste-lg.png" => Some(include_bytes!("../../../assets/icons/paste-lg.png")),
+            "icons/conflict-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/conflict-lg.png"))
+            }
+            "icons/skip-lg.png" => Some(include_bytes!("../../../assets/icons/skip-lg.png")),
+            "icons/rename-lg.png" => Some(include_bytes!("../../../assets/icons/rename-lg.png")),
+            "icons/overwrite-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/overwrite-lg.png"))
+            }
+            "icons/add-lg.png" => Some(include_bytes!("../../../assets/icons/add-lg.png")),
+            "icons/close-lg.png" => Some(include_bytes!("../../../assets/icons/close-lg.png")),
             "icons/folder-lg.png" => Some(include_bytes!("../../../assets/icons/folder-lg.png")),
             "icons/file-lg.png" => Some(include_bytes!("../../../assets/icons/file-lg.png")),
             "icons/drive-lg.png" => Some(include_bytes!("../../../assets/icons/drive-lg.png")),

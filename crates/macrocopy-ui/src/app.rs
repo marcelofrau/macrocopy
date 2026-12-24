@@ -61,9 +61,9 @@ impl AppSection {
     pub fn icon(self) -> &'static str {
         match self {
             Self::Transfer => "copy",
-            Self::FastDelete => "stop",
-            Self::Formatter => "papirus:drive",
-            Self::FatSorter => "sync",
+            Self::FastDelete => "fast-delete",
+            Self::Formatter => "disk-format",
+            Self::FatSorter => "fat-sorter",
         }
     }
 
@@ -1921,6 +1921,9 @@ impl Render for MacrocopyApp {
                     .child(
                         div()
                             .id("cycle-lang-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
                             .px_2p5()
                             .py_1p5()
                             .rounded_md()
@@ -1937,11 +1940,15 @@ impl Render for MacrocopyApp {
                                 };
                                 this.set_language(next, cx);
                             }))
+                            .child(icon_img("globe", 16.0))
                             .child(self.language.code()),
                     )
                     .child(
                         div()
                             .id("cycle-theme-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
                             .px_2p5()
                             .py_1p5()
                             .rounded_md()
@@ -1955,6 +1962,7 @@ impl Render for MacrocopyApp {
                                 this.persist_config();
                                 cx.notify();
                             }))
+                            .child(icon_img("palette", 16.0))
                             .child(SharedString::from(self.theme_mode.label())),
                     )
                     .child(

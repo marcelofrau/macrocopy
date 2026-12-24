@@ -636,6 +636,9 @@ pub fn render_source_picker_modal(
                                 .child(
                                     div()
                                         .id("sp-cancel-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
                                         .px_4()
                                         .py_2()
                                         .rounded_md()
@@ -651,6 +654,7 @@ pub fn render_source_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.close_source_picker(cx);
                                         }))
+                                        .child(icon_img("close", 15.0))
                                         .child(tr.cancel()),
                                 )
                                 .child(
@@ -678,11 +682,11 @@ pub fn render_source_picker_modal(
                                         }))
                                         .child(icon_img(
                                             if app.source_picker_for_delete {
-                                                "stop"
+                                                "fast-delete"
                                             } else {
-                                                "copy"
+                                                "add"
                                             },
-                                            16.0,
+                                            17.0,
                                         ))
                                         .child(if app.source_picker_for_delete {
                                             if selected_count > 0 {

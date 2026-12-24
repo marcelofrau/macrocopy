@@ -20,6 +20,44 @@ ICONS_DIR = ROOT / "assets" / "icons"
 ACTIONS_ORDER = ["copy", "move", "sync", "verify", "play", "pause", "retry", "stop"]
 BROWSER_ORDER = ["folder", "file", "drive", "bin", "settings", "about", "error", "done"]
 
+SHEET_1_ORDER = [
+    "copy",
+    "move",
+    "sync",
+    "verify",
+    "play",
+    "pause",
+    "stop",
+    "retry",
+    "new-job",
+    "source",
+    "target",
+    "new-folder",
+    "settings",
+    "about",
+    "globe",
+    "palette",
+]
+
+SHEET_2_ORDER = [
+    "fast-delete",
+    "disk-format",
+    "fat-sorter",
+    "dry-run",
+    "check-all",
+    "uncheck-all",
+    "clear",
+    "paste",
+    "conflict",
+    "skip",
+    "rename",
+    "overwrite",
+    "done",
+    "error",
+    "add",
+    "close",
+]
+
 
 def progressive_resize(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
     """Halves dimensions iteratively with LANCZOS before the final resize to avoid aliasing/jaggies."""
@@ -54,13 +92,13 @@ def crop_and_center_square(rgba: Image.Image, target_size: int, pad_ratio: float
     return out
 
 
-def slice_4x2_sheet(sheet_path: Path, names: list[str]) -> None:
+def slice_grid_sheet(sheet_path: Path, names: list[str], cols: int, rows: int) -> None:
     sheet = Image.open(sheet_path).convert("RGBA")
     w, h = sheet.size
-    cell_w = w / 4.0
-    cell_h = h / 2.0
+    cell_w = w / float(cols)
+    cell_h = h / float(rows)
     for idx, name in enumerate(names):
-        row, col = divmod(idx, 4)
+        row, col = divmod(idx, cols)
         box = (
             int(round(col * cell_w)),
             int(round(row * cell_h)),
@@ -74,6 +112,10 @@ def slice_4x2_sheet(sheet_path: Path, names: list[str]) -> None:
         # 64x64 @2x HiDPI crisp target for 24-36px UI icons
         icon_lg = crop_and_center_square(cell, 64, pad_ratio=0.04, sharpen=True)
         icon_lg.save(ICONS_DIR / f"{name}-lg.png", format="PNG", optimize=True)
+
+
+def slice_4x2_sheet(sheet_path: Path, names: list[str]) -> None:
+    slice_grid_sheet(sheet_path, names, cols=4, rows=2)
 
 
 def main():
@@ -120,20 +162,35 @@ def main():
 
     if (RAW_DIR / "icons-actions.png").exists():
         slice_4x2_sheet(RAW_DIR / "icons-actions.png", ACTIONS_ORDER)
-        processed.append("8 action icons (32px + 64px)")
+        processed.append("8 legacy action icons")
 
     if (RAW_DIR / "icons-browser.png").exists():
         slice_4x2_sheet(RAW_DIR / "icons-browser.png", BROWSER_ORDER)
-        processed.append("8 browser icons (32px + 64px)")
+        processed.append("8 legacy browser icons")
 
-    # Preview contact sheet rendered from 64px crisp icons
-    sheet = Image.new("RGBA", (4 * 120 + 40, 4 * 120 + 40), (11, 21, 30, 255))
-    for idx, name in enumerate(ACTIONS_ORDER + BROWSER_ORDER):
+    # New unified 32-icon set (overrides overlapping names with consistent art style)
+    if (RAW_DIR / "icons-sheet-1.png").exists():
+        slice_grid_sheet(RAW_DIR / "icons-sheet-1.png", SHEET_1_ORDER, cols=4, rows=4)
+        # Keep `bin` synced with the new `target` icon for backward compatibility
+        for suffix in ("", "-lg"):
+            src = ICONS_DIR / f"target{suffix}.png"
+            if src.exists():
+                (ICONS_DIR / f"bin{suffix}.png").write_bytes(src.read_bytes())
+        processed.append("16 sheet-1 icons (32px + 64px)")
+
+    if (RAW_DIR / "icons-sheet-2.png").exists():
+        slice_grid_sheet(RAW_DIR / "icons-sheet-2.png", SHEET_2_ORDER, cols=4, rows=4)
+        processed.append("16 sheet-2 icons (32px + 64px)")
+
+    # Preview contact sheet rendered from all 32 crisp 64px icons (8x4)
+    all_icons = SHEET_1_ORDER + SHEET_2_ORDER
+    sheet = Image.new("RGBA", (8 * 100 + 40, 4 * 100 + 40), (11, 21, 30, 255))
+    for idx, name in enumerate(all_icons):
         p = ICONS_DIR / f"{name}-lg.png"
         if p.exists():
-            r, c = divmod(idx, 4)
+            r, c = divmod(idx, 8)
             tile = Image.open(p).convert("RGBA")
-            sheet.alpha_composite(tile, (48 + c * 120, 48 + r * 120))
+            sheet.alpha_composite(tile, (38 + c * 100, 38 + r * 100))
     sheet.save(ICONS_DIR / "icons-preview-sheet.png", format="PNG", optimize=True)
 
     print("Processed:", ", ".join(processed))
