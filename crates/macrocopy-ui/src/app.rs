@@ -204,7 +204,6 @@ pub struct MacrocopyApp {
     pub theme_mode: ThemeMode,
 
     // Left Transfers Queue Sidebar (multi-job support)
-    pub sidebar_visible: bool,
     pub jobs: Vec<TransferJob>,
     pub active_job_idx: usize,
     pub next_job_id: u64,
@@ -332,7 +331,6 @@ impl MacrocopyApp {
             config_path,
             language,
             theme_mode,
-            sidebar_visible: true,
             jobs: vec![first_job],
             active_job_idx: 0,
             next_job_id: 2,
@@ -1848,30 +1846,6 @@ impl Render for MacrocopyApp {
                     .flex()
                     .items_center()
                     .gap_2p5()
-                    .when(self.active_section == AppSection::Transfer, |el| {
-                        el.child(
-                            div()
-                                .id("toggle-sidebar-btn")
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(32.0))
-                                .h(px(30.0))
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(if self.sidebar_visible {
-                                    theme.titlebar_hover
-                                } else {
-                                    rgba(0x00000000)
-                                })
-                                .hover(|s| s.bg(theme.titlebar_hover))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.sidebar_visible = !this.sidebar_visible;
-                                    cx.notify();
-                                }))
-                                .child(icon_img("bin", 17.0)),
-                        )
-                    })
                     .child(
                         branding_img("app-icon-sm.png")
                             .w(px(24.0))
@@ -2177,9 +2151,7 @@ impl Render for MacrocopyApp {
                 .w_full()
                 .min_h_0()
                 .overflow_hidden()
-                .when(self.sidebar_visible, |this| {
-                    this.child(jobs_sidebar::render_jobs_sidebar(self, cx))
-                })
+                .child(jobs_sidebar::render_jobs_sidebar(self, cx))
                 .child(
                     div()
                         .flex()
