@@ -1823,7 +1823,7 @@ impl Render for MacrocopyApp {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(38.0))
+            .h(px(42.0))
             .pl(if cfg!(target_os = "macos") {
                 px(76.0)
             } else {
@@ -1847,7 +1847,7 @@ impl Render for MacrocopyApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_2p5()
                     .when(self.active_section == AppSection::Transfer, |el| {
                         el.child(
                             div()
@@ -1855,9 +1855,9 @@ impl Render for MacrocopyApp {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .rounded_sm()
+                                .w(px(32.0))
+                                .h(px(30.0))
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(if self.sidebar_visible {
                                     theme.titlebar_hover
@@ -1869,13 +1869,13 @@ impl Render for MacrocopyApp {
                                     this.sidebar_visible = !this.sidebar_visible;
                                     cx.notify();
                                 }))
-                                .child(icon_img("bin", 15.0)),
+                                .child(icon_img("bin", 17.0)),
                         )
                     })
                     .child(
                         branding_img("app-icon-sm.png")
-                            .w(px(21.0))
-                            .h(px(21.0))
+                            .w(px(24.0))
+                            .h(px(24.0))
                             .flex_shrink_0(),
                     )
                     .child(
@@ -1905,13 +1905,13 @@ impl Render for MacrocopyApp {
                     .flex()
                     .items_center()
                     .h_full()
-                    .gap_1()
+                    .gap_1p5()
                     .child(
                         div()
                             .id("cycle-lang-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded_md()
                             .cursor_pointer()
                             .text_xs()
                             .font_weight(FontWeight::BOLD)
@@ -1930,9 +1930,9 @@ impl Render for MacrocopyApp {
                     .child(
                         div()
                             .id("cycle-theme-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded_md()
                             .cursor_pointer()
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
@@ -1951,9 +1951,9 @@ impl Render for MacrocopyApp {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .w(px(28.0))
-                            .h(px(26.0))
-                            .rounded_sm()
+                            .w(px(34.0))
+                            .h(px(30.0))
+                            .rounded_md()
                             .cursor_pointer()
                             .bg(if self.show_global_settings {
                                 theme.titlebar_hover
@@ -1968,7 +1968,7 @@ impl Render for MacrocopyApp {
                                 this.show_target_picker = false;
                                 cx.notify();
                             }))
-                            .child(icon_img("settings", 16.0)),
+                            .child(icon_img("settings", 18.0)),
                     )
                     .child(
                         div()
@@ -1976,9 +1976,9 @@ impl Render for MacrocopyApp {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .w(px(28.0))
-                            .h(px(26.0))
-                            .rounded_sm()
+                            .w(px(34.0))
+                            .h(px(30.0))
+                            .rounded_md()
                             .cursor_pointer()
                             .bg(if self.show_about {
                                 theme.titlebar_hover
@@ -1991,21 +1991,21 @@ impl Render for MacrocopyApp {
                                 this.show_global_settings = false;
                                 cx.notify();
                             }))
-                            .child(icon_img("about", 16.0)),
+                            .child(icon_img("about", 18.0)),
                     )
                     .when(!cfg!(target_os = "macos"), |el| {
-                        el.child(div().w(px(1.0)).h(px(18.0)).mx_1().bg(rgba(0xffffff38)))
+                        el.child(div().w(px(1.0)).h(px(20.0)).mx_1().bg(rgba(0xffffff38)))
                             .child(
                                 div()
                                     .id("win-btn-min")
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .w(px(40.0))
+                                    .w(px(46.0))
                                     .h_full()
                                     .cursor_pointer()
                                     .window_control_area(WindowControlArea::Min)
-                                    .text_xs()
+                                    .text_sm()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.titlebar_text)
                                     .hover(|s| s.bg(theme.titlebar_hover))
@@ -2020,11 +2020,11 @@ impl Render for MacrocopyApp {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .w(px(40.0))
+                                    .w(px(46.0))
                                     .h_full()
                                     .cursor_pointer()
                                     .window_control_area(WindowControlArea::Max)
-                                    .text_xs()
+                                    .text_sm()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.titlebar_text)
                                     .hover(|s| s.bg(theme.titlebar_hover))
@@ -2039,11 +2039,11 @@ impl Render for MacrocopyApp {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .w(px(42.0))
+                                    .w(px(48.0))
                                     .h_full()
                                     .cursor_pointer()
                                     .window_control_area(WindowControlArea::Close)
-                                    .text_sm()
+                                    .text_base()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.titlebar_text)
                                     .hover(|s| {
@@ -2062,9 +2062,9 @@ impl Render for MacrocopyApp {
             .flex()
             .items_center()
             .w_full()
-            .h(px(36.0))
+            .h(px(42.0))
             .px_3()
-            .gap_1()
+            .gap_1p5()
             .bg(theme.bg_elevated)
             .border_b_1()
             .border_color(theme.border)
@@ -2074,9 +2074,9 @@ impl Render for MacrocopyApp {
                     .id(("app-sec", i))
                     .flex()
                     .items_center()
-                    .gap_1p5()
-                    .h(px(28.0))
-                    .px_3()
+                    .gap_2()
+                    .h(px(34.0))
+                    .px_4()
                     .rounded_t_md()
                     .cursor_pointer()
                     .bg(if active {
@@ -2090,7 +2090,7 @@ impl Render for MacrocopyApp {
                     } else {
                         rgba(0x00000000)
                     })
-                    .text_xs()
+                    .text_sm()
                     .font_weight(if active {
                         FontWeight::BOLD
                     } else {
@@ -2116,7 +2116,7 @@ impl Render for MacrocopyApp {
                         }
                         cx.notify();
                     }))
-                    .child(icon_img(sec.icon(), 15.0))
+                    .child(icon_img(sec.icon(), 18.0))
                     .child(sec.label(tr))
             }));
 
@@ -2124,9 +2124,9 @@ impl Render for MacrocopyApp {
             .flex()
             .items_center()
             .w_full()
-            .h(px(34.0))
+            .h(px(38.0))
             .px_4()
-            .gap_5()
+            .gap_6()
             .bg(theme.bg_panel)
             .border_b_1()
             .border_color(theme.border)
@@ -2144,7 +2144,7 @@ impl Render for MacrocopyApp {
                     } else {
                         theme.bg_panel
                     })
-                    .text_xs()
+                    .text_sm()
                     .font_weight(if active {
                         FontWeight::BOLD
                     } else {

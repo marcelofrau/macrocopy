@@ -27,7 +27,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .flex()
                 .items_center()
                 .justify_between()
-                .h(px(34.0))
+                .h(px(42.0))
                 .px_3()
                 .border_b_1()
                 .border_color(theme.border)
@@ -43,12 +43,14 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .id("new-job-btn")
                         .flex()
                         .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_sm()
+                        .gap_1p5()
+                        .px_3()
+                        .py_1p5()
+                        .rounded_md()
                         .cursor_pointer()
                         .bg(theme.accent_teal_soft)
+                        .border_1()
+                        .border_color(theme.accent_teal)
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .text_color(theme.accent_teal)
@@ -56,7 +58,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.create_new_job(cx);
                         }))
-                        .child(icon_img("copy", 13.0))
+                        .child(icon_img("copy", 15.0))
                         .child(format!("+ {}", tr.new_btn())),
                 ),
         )

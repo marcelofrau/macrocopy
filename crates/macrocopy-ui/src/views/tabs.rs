@@ -266,7 +266,7 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .flex()
                 .items_center()
                 .justify_between()
-                .h(px(28.0))
+                .h(px(36.0))
                 .px_4()
                 .bg(theme.bg_panel)
                 .border_b_1()
@@ -278,9 +278,15 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .child(
                     div()
                         .id("clear-log-btn")
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
                         .cursor_pointer()
+                        .bg(theme.bg_card)
+                        .border_1()
+                        .border_color(theme.border)
                         .text_color(theme.text_secondary)
-                        .hover(|s| s.text_color(theme.text_primary))
+                        .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.activity_log.clear();
                             cx.notify();
@@ -346,12 +352,12 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                         .child(
                             div()
                                 .id("open-target-picker-tab-btn")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme.accent_teal)
-                                .text_xs()
+                                .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
                                 .hover(|s| s.opacity(0.9))
@@ -560,9 +566,9 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                     let active = app.options.conflict_policy == pol;
                     div()
                         .id(("opt-conf", i))
-                        .px_2p5()
-                        .py_1()
-                        .rounded_sm()
+                        .px_3p5()
+                        .py_1p5()
+                        .rounded_md()
                         .cursor_pointer()
                         .bg(if active {
                             theme.accent_teal_soft
@@ -603,9 +609,9 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                     let active = app.options.hash_algorithm == algo;
                     div()
                         .id(("opt-hash", i))
-                        .px_2p5()
-                        .py_1()
-                        .rounded_sm()
+                        .px_3p5()
+                        .py_1p5()
+                        .rounded_md()
                         .cursor_pointer()
                         .bg(if active {
                             theme.accent_teal_soft
@@ -645,9 +651,9 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                     let active = app.options.post_copy_action == act;
                     div()
                         .id(("opt-post", i))
-                        .px_2p5()
-                        .py_1()
-                        .rounded_sm()
+                        .px_3p5()
+                        .py_1p5()
+                        .rounded_md()
                         .cursor_pointer()
                         .bg(if active {
                             theme.accent_teal_soft
@@ -685,9 +691,9 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             let active = app.options.buffer_size == bytes;
                             div()
                                 .id(("opt-buf", i))
-                                .px_2p5()
-                                .py_1()
-                                .rounded_sm()
+                                .px_3p5()
+                                .py_1p5()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(if active {
                                     theme.accent_teal_soft

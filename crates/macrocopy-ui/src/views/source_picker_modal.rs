@@ -636,14 +636,14 @@ pub fn render_source_picker_modal(
                                 .child(
                                     div()
                                         .id("sp-cancel-btn")
-                                        .px_3()
-                                        .py_1p5()
+                                        .px_4()
+                                        .py_2()
                                         .rounded_md()
                                         .cursor_pointer()
                                         .bg(theme.bg_card)
                                         .border_1()
                                         .border_color(theme.border)
-                                        .text_xs()
+                                        .text_sm()
                                         .text_color(theme.text_secondary)
                                         .hover(|s| {
                                             s.bg(theme.bg_hover).text_color(theme.text_primary)
@@ -658,13 +658,13 @@ pub fn render_source_picker_modal(
                                         .id("sp-add-btn")
                                         .flex()
                                         .items_center()
-                                        .gap_1p5()
-                                        .px_4()
-                                        .py_1p5()
+                                        .gap_2()
+                                        .px_5()
+                                        .py_2()
                                         .rounded_md()
                                         .cursor_pointer()
                                         .bg(theme.accent_teal)
-                                        .text_xs()
+                                        .text_sm()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme.bg_app)
                                         .hover(|s| s.opacity(0.9))
@@ -682,7 +682,7 @@ pub fn render_source_picker_modal(
                                             } else {
                                                 "copy"
                                             },
-                                            14.0,
+                                            16.0,
                                         ))
                                         .child(if app.source_picker_for_delete {
                                             if selected_count > 0 {

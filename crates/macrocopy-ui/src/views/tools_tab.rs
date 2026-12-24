@@ -370,36 +370,36 @@ pub fn render_fast_delete_workspace(
                                 .id("fd-add-btn")
                                 .flex()
                                 .items_center()
-                                .gap_1p5()
-                                .px_3()
-                                .py_1p5()
+                                .gap_2()
+                                .px_4()
+                                .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme.bg_card)
                                 .border_1()
                                 .border_color(theme.border)
-                                .text_xs()
+                                .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_primary)
                                 .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker_for_delete(cx);
                                 }))
-                                .child(icon_img("papirus:folder", 15.0))
+                                .child(icon_img("papirus:folder", 17.0))
                                 .child("+ Add Targets"),
                         )
                         .when(!app.fast_delete_armed, |el| {
                             el.child(
                                 div()
                                     .id("fd-arm-btn")
-                                    .px_3p5()
-                                    .py_1p5()
+                                    .px_4()
+                                    .py_2()
                                     .rounded_md()
                                     .cursor_pointer()
                                     .bg(theme.bg_card)
                                     .border_1()
                                     .border_color(theme.accent_red)
-                                    .text_xs()
+                                    .text_sm()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.accent_red)
                                     .hover(|s| s.bg(theme.bg_hover))
@@ -416,14 +416,14 @@ pub fn render_fast_delete_workspace(
                             el.child(
                                 div()
                                     .id("fd-cancel-arm")
-                                    .px_2p5()
-                                    .py_1p5()
+                                    .px_3p5()
+                                    .py_2()
                                     .rounded_md()
                                     .cursor_pointer()
                                     .bg(theme.bg_card)
                                     .border_1()
                                     .border_color(theme.border)
-                                    .text_xs()
+                                    .text_sm()
                                     .text_color(theme.text_secondary)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.fast_delete_armed = false;
@@ -434,12 +434,12 @@ pub fn render_fast_delete_workspace(
                             .child(
                                 div()
                                     .id("fd-confirm-exec")
-                                    .px_3p5()
-                                    .py_1p5()
+                                    .px_4()
+                                    .py_2()
                                     .rounded_md()
                                     .cursor_pointer()
                                     .bg(theme.accent_red)
-                                    .text_xs()
+                                    .text_sm()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.titlebar_text)
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -669,9 +669,9 @@ pub fn render_formatter_workspace(
                             let active = app.format_fs == fs;
                             div()
                                 .id(("fmt-ws-fs", i))
-                                .px_3()
-                                .py_1p5()
-                                .rounded_sm()
+                                .px_3p5()
+                                .py_2()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(if active {
                                     theme.accent_teal_soft
@@ -684,7 +684,7 @@ pub fn render_formatter_workspace(
                                 } else {
                                     theme.border
                                 })
-                                .text_xs()
+                                .text_sm()
                                 .font_weight(if active {
                                     FontWeight::BOLD
                                 } else {
@@ -714,9 +714,9 @@ pub fn render_formatter_workspace(
                             let active = app.format_cluster == cs;
                             div()
                                 .id(("fmt-ws-cs", i))
-                                .px_2p5()
-                                .py_1()
-                                .rounded_sm()
+                                .px_3()
+                                .py_1p5()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(if active {
                                     theme.accent_teal_soft
@@ -833,14 +833,14 @@ pub fn render_formatter_workspace(
                                     el.child(
                                         div()
                                             .id("fmt-ws-arm")
-                                            .px_4()
-                                            .py_2()
+                                            .px_5()
+                                            .py_2p5()
                                             .rounded_md()
                                             .cursor_pointer()
                                             .bg(theme.bg_panel)
                                             .border_1()
                                             .border_color(theme.accent_amber)
-                                            .text_xs()
+                                            .text_sm()
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(theme.accent_amber)
                                             .hover(|s| s.bg(theme.bg_hover))
@@ -875,12 +875,12 @@ pub fn render_formatter_workspace(
                                     .child(
                                         div()
                                             .id("fmt-ws-exec")
-                                            .px_4()
-                                            .py_2()
+                                            .px_5()
+                                            .py_2p5()
                                             .rounded_md()
                                             .cursor_pointer()
                                             .bg(theme.accent_red)
-                                            .text_xs()
+                                            .text_sm()
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(theme.titlebar_text)
                                             .on_click(cx.listener(|this, _, _, cx| {
@@ -1021,9 +1021,9 @@ pub fn render_fatsorter_workspace(
                             let active = app.fatsort_opts.order == ord;
                             div()
                                 .id(("fs-ws-ord", i))
-                                .px_3()
-                                .py_1p5()
-                                .rounded_sm()
+                                .px_3p5()
+                                .py_2()
+                                .rounded_md()
                                 .cursor_pointer()
                                 .bg(if active {
                                     theme.accent_teal_soft
@@ -1036,7 +1036,7 @@ pub fn render_fatsorter_workspace(
                                 } else {
                                     theme.border
                                 })
-                                .text_xs()
+                                .text_sm()
                                 .font_weight(if active {
                                     FontWeight::BOLD
                                 } else {
@@ -1163,13 +1163,13 @@ pub fn render_fatsorter_workspace(
                             div()
                                 .id("fs-ws-dry")
                                 .px_4()
-                                .py_2()
+                                .py_2p5()
                                 .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme.bg_panel)
                                 .border_1()
                                 .border_color(theme.border)
-                                .text_xs()
+                                .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_primary)
                                 .hover(|s| s.bg(theme.bg_hover))
@@ -1181,12 +1181,12 @@ pub fn render_fatsorter_workspace(
                         .child(
                             div()
                                 .id("fs-ws-exec")
-                                .px_4()
-                                .py_2()
+                                .px_5()
+                                .py_2p5()
                                 .rounded_md()
                                 .cursor_pointer()
                                 .bg(theme.accent_teal)
-                                .text_xs()
+                                .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
                                 .hover(|s| s.opacity(0.9))
