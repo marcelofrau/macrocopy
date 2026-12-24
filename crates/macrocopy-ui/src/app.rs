@@ -14,8 +14,8 @@ use gpui::{
     WindowControlArea, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
 };
 use macrocopy_core::browser::{
-    Bookmark, BrowserEntry, VolumeInfo, list_bookmarks, list_directory, list_subdirectories,
-    list_volumes,
+    Bookmark, BrowserEntry, VolumeInfo, VolumeKind, list_bookmarks, list_directory,
+    list_subdirectories, list_volumes,
 };
 use macrocopy_core::engine::{ConflictDecision, TransferEvent, TransferHandle, start_transfer};
 use macrocopy_core::fast_delete::fast_delete_paths;
@@ -213,6 +213,7 @@ pub struct MacrocopyApp {
     pub config: AppConfig,
     pub config_path: PathBuf,
     pub history_path: PathBuf,
+    pub demo_mode: bool,
     pub language: Language,
     pub theme_mode: ThemeMode,
 
@@ -389,6 +390,7 @@ impl MacrocopyApp {
             config,
             config_path,
             history_path,
+            demo_mode: false,
             language,
             theme_mode,
             jobs,
@@ -465,6 +467,7 @@ impl MacrocopyApp {
         };
         app.push_log("Macrocopy ready.", LogLevel::Info);
         app.refresh_browser();
+        app.apply_cli_overrides(cx);
 
         // Background hot-plug volume watcher: auto-detects newly inserted or removed USB/external drives
         cx.spawn(async move |this, cx| {
@@ -511,6 +514,9 @@ impl MacrocopyApp {
         manual: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.demo_mode {
+            return;
+        }
         let old_sig: Vec<(&PathBuf, &str, Option<u64>)> = self
             .volumes
             .iter()
@@ -796,6 +802,9 @@ impl MacrocopyApp {
     }
 
     pub fn persist_history(&self) {
+        if self.demo_mode {
+            return;
+        }
         let store = JobHistoryStore {
             version: 1,
             jobs: self
@@ -997,6 +1006,9 @@ impl MacrocopyApp {
     }
 
     pub fn persist_config(&mut self) {
+        if self.demo_mode {
+            return;
+        }
         self.config.language = self.language;
         self.config.theme = self.theme_mode;
         self.config.show_hidden_files = self.show_hidden;
@@ -1004,8 +1016,297 @@ impl MacrocopyApp {
         let _ = self.config.save(&self.config_path);
     }
 
+    fn apply_cli_overrides(&mut self, cx: &mut Context<Self>) {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let mut i = 0;
+        let mut want_modal: Option<String> = None;
+
+        while i < args.len() {
+            match args[i].as_str() {
+                "--demo" => {
+                    self.demo_mode = true;
+                    self.populate_demo_showcase();
+                }
+                "--theme" if i + 1 < args.len() => {
+                    i += 1;
+                    self.theme_mode = match args[i].to_ascii_lowercase().as_str() {
+                        "xp" | "daylight" => ThemeMode::XpDaylight,
+                        "mdr" | "terminal" => ThemeMode::MdrTerminal,
+                        _ => ThemeMode::LumonDark,
+                    };
+                }
+                "--section" if i + 1 < args.len() => {
+                    i += 1;
+                    self.active_section = match args[i].to_ascii_lowercase().as_str() {
+                        "fastdelete" | "delete" => AppSection::FastDelete,
+                        "formatter" | "format" => AppSection::Formatter,
+                        "fatsorter" | "sort" => AppSection::FatSorter,
+                        _ => AppSection::Transfer,
+                    };
+                }
+                "--modal" if i + 1 < args.len() => {
+                    i += 1;
+                    want_modal = Some(args[i].to_ascii_lowercase());
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+
+        if let Some(m) = want_modal {
+            match m.as_str() {
+                "about" => self.toggle_about(cx),
+                "settings" => self.toggle_global_settings(cx),
+                "source" => self.open_source_picker(cx),
+                _ => {}
+            }
+        }
+    }
+
+    /// Populates an in-memory showcase queue & telemetry curve for `--demo` screenshots (never saved to disk).
+    fn populate_demo_showcase(&mut self) {
+        let sample_dest = PathBuf::from(r"D:\Archives\Lumon_Backup_2026");
+        let make_item = |id: u64, rel: &str, size: u64, status: ItemStatus| QueueItem {
+            id,
+            source: PathBuf::from(format!(r"C:\Studio\{rel}")),
+            relative_path: PathBuf::from(rel),
+            destination: sample_dest.join(rel),
+            size,
+            is_dir: false,
+            modified: Some(SystemTime::now()),
+            enabled: true,
+            planned_action: PlannedAction::Copy,
+            status,
+        };
+
+        let active_queue = vec![
+            make_item(
+                1,
+                r"Footage\ColdHarbor_4K_Master.mov",
+                4_820_000_000,
+                ItemStatus::Done {
+                    hash: Some("a83f9c02e4b17d9a".into()),
+                    duration_ms: 4920,
+                },
+            ),
+            make_item(
+                2,
+                r"Footage\MDR_Terminal_Raw.mp4",
+                2_640_000_000,
+                ItemStatus::Done {
+                    hash: Some("7b2109fd88c4a120".into()),
+                    duration_ms: 2710,
+                },
+            ),
+            make_item(
+                3,
+                r"Datasets\Refinement_Batch_04.tar.zst",
+                3_180_000_000,
+                ItemStatus::Copying {
+                    bytes_done: 2_190_000_000,
+                },
+            ),
+            make_item(
+                4,
+                r"Audio\Severance_Score_Master.flac",
+                412_000_000,
+                ItemStatus::Pending,
+            ),
+            make_item(
+                5,
+                r"Docs\Compliance_Report_2026.pdf",
+                28_400_000,
+                ItemStatus::Pending,
+            ),
+            make_item(
+                6,
+                r"Stills\CRT_Workstation_01.png",
+                18_900_000,
+                ItemStatus::Pending,
+            ),
+            make_item(
+                7,
+                r"Scripts\macrodata_pipeline.rs",
+                64_000,
+                ItemStatus::Pending,
+            ),
+        ];
+
+        let done_queue = vec![
+            make_item(
+                20,
+                r"ROMs\SNES_Collection_Verified.7z",
+                1_480_000_000,
+                ItemStatus::Done {
+                    hash: Some("91e204cc30a97f11".into()),
+                    duration_ms: 1980,
+                },
+            ),
+            make_item(
+                21,
+                r"Photos\Tokyo_Trip_RAW.zip",
+                3_910_000_000,
+                ItemStatus::Done {
+                    hash: Some("5c44aa01e2b88902".into()),
+                    duration_ms: 4410,
+                },
+            ),
+        ];
+
+        let queued_next = vec![make_item(
+            30,
+            r"Backups\Projects_Mirror_Q4.zip",
+            6_400_000_000,
+            ItemStatus::Pending,
+        )];
+
+        let opts_sync = TransferOptions {
+            mode: TransferMode::OneWaySyncUpdate,
+            ..Default::default()
+        };
+
+        self.jobs = vec![
+            TransferJob {
+                id: 1,
+                created_label: "Transfer #1 • 14:10".into(),
+                destination: PathBuf::from(r"E:\Portable_SSD\Media"),
+                options: TransferOptions::default(),
+                queue: done_queue,
+                phase: TransferPhase::Completed,
+                last_summary: Some(TransferSummary {
+                    files_copied: 2,
+                    files_skipped: 0,
+                    files_failed: 0,
+                    bytes_transferred: 5_390_000_000,
+                    elapsed_secs: 6.4,
+                    avg_speed_bps: 842_000_000.0,
+                    peak_speed_bps: 964_000_000.0,
+                    cancelled: false,
+                }),
+                queued_to_run: false,
+            },
+            TransferJob {
+                id: 2,
+                created_label: "Transfer #2 • 14:28".into(),
+                destination: sample_dest.clone(),
+                options: TransferOptions::default(),
+                queue: active_queue.clone(),
+                phase: TransferPhase::Running,
+                last_summary: None,
+                queued_to_run: false,
+            },
+            TransferJob {
+                id: 3,
+                created_label: "Transfer #3 • 14:30".into(),
+                destination: PathBuf::from(r"D:\Archives\Projects_Sync"),
+                options: opts_sync,
+                queue: queued_next,
+                phase: TransferPhase::Queued,
+                last_summary: None,
+                queued_to_run: true,
+            },
+        ];
+
+        self.active_job_idx = 1;
+        self.destination = sample_dest;
+        self.queue = active_queue;
+        self.show_inline_graph = true;
+        self.telemetry = TelemetrySnapshot {
+            phase: TransferPhase::Running,
+            bytes_done: 9_650_000_000,
+            bytes_total: 11_099_364_000,
+            files_done: 2,
+            files_total: 7,
+            files_skipped: 0,
+            files_failed: 0,
+            current_speed_bps: 912_400_000.0,
+            avg_speed_bps: 864_200_000.0,
+            peak_speed_bps: 988_500_000.0,
+            eta_secs: Some(2.0),
+            elapsed_secs: 11.2,
+            active_file_name: "Refinement_Batch_04.tar.zst".into(),
+            active_file_done: 2_190_000_000,
+            active_file_total: 3_180_000_000,
+            active_is_verifying: false,
+            media_profile: "NVMe / SSD".into(),
+        };
+
+        self.speed_history.clear();
+        let curve_mbps = [
+            320.0, 540.0, 710.0, 825.0, 890.0, 920.0, 870.0, 905.0, 945.0, 910.0, 860.0, 885.0,
+            930.0, 965.0, 940.0, 895.0, 850.0, 880.0, 915.0, 955.0, 988.0, 960.0, 935.0, 890.0,
+            870.0, 902.0, 928.0, 948.0, 918.0, 896.0, 912.0,
+        ];
+        for m in curve_mbps {
+            self.speed_history.push_bps(m * 1024.0 * 1024.0);
+        }
+        self.job_telemetries.insert(2, self.telemetry.clone());
+        self.job_speed_histories
+            .insert(2, self.speed_history.clone());
+        self.status_banner = Some(
+            "Copying Datasets\\Refinement_Batch_04.tar.zst — BLAKE3 streaming verify active".into(),
+        );
+
+        // Synthetic clean storage volumes for public README screenshots (zero personal drives)
+        self.volumes = vec![
+            VolumeInfo {
+                label: "System NVMe (C:)".into(),
+                path: PathBuf::from(r"C:\"),
+                kind: VolumeKind::Fixed,
+                total_bytes: Some(1_000_000_000_000),
+                free_bytes: Some(412_000_000_000),
+            },
+            VolumeInfo {
+                label: "Retro SD 128GB (E:)".into(),
+                path: PathBuf::from(r"E:\"),
+                kind: VolumeKind::Removable,
+                total_bytes: Some(128_000_000_000),
+                free_bytes: Some(94_500_000_000),
+            },
+            VolumeInfo {
+                label: "Work SSD (D:)".into(),
+                path: PathBuf::from(r"D:\"),
+                kind: VolumeKind::Fixed,
+                total_bytes: Some(2_000_000_000_000),
+                free_bytes: Some(1_180_000_000_000),
+            },
+            VolumeInfo {
+                label: "Backup HDD (F:)".into(),
+                path: PathBuf::from(r"F:\"),
+                kind: VolumeKind::Fixed,
+                total_bytes: Some(4_000_000_000_000),
+                free_bytes: Some(2_640_000_000_000),
+            },
+            VolumeInfo {
+                label: "USB Flash 64GB (G:)".into(),
+                path: PathBuf::from(r"G:\"),
+                kind: VolumeKind::Removable,
+                total_bytes: Some(64_000_000_000),
+                free_bytes: Some(58_200_000_000),
+            },
+        ];
+        self.tool_volume = Some(PathBuf::from(r"E:\"));
+        self.format_label = "RETRO_SD128".into();
+        self.config_path = PathBuf::from("macrocopy.toml");
+
+        self.fast_delete_targets = vec![
+            PathBuf::from(r"D:\Projects\web-dashboard\node_modules"),
+            PathBuf::from(r"D:\Builds\rust-workspace\target"),
+            PathBuf::from(r"D:\Scratch\render-cache-2025"),
+        ];
+
+        // Browse this public repository folder when opening Source Picker in --demo mode
+        if let Ok(cwd) = std::env::current_dir() {
+            self.browser_dir = cwd;
+        }
+        self.rebuild_tree_rows();
+        self.load_detail_entries();
+    }
+
     pub fn refresh_browser(&mut self) {
-        self.volumes = list_volumes();
+        if !self.demo_mode {
+            self.volumes = list_volumes();
+        }
         self.tree_children_cache.clear();
         self.rebuild_tree_rows();
         self.load_detail_entries();

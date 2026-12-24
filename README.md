@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Precision file transfer, refined.</strong><br/>
-  A fast, free, portable file copy, move, and one-way sync manager for Windows, Linux, and macOS.
+  A fast, free, portable file copy, move, one-way sync, and disk tools manager for Windows, Linux, and macOS.
 </p>
 
 <p align="center">
@@ -24,45 +24,124 @@
 
 ## Meet Macrocopy
 
-Moving gigabytes of photos, backups, or project folders shouldn't mean staring at a stalled OS dialog — or installing bloated shell extensions that hijack your right-click menu.
+Moving gigabytes of photos, project archives, or retro console backups shouldn't mean staring at a stalled OS copy box — or installing shell extensions that clutter your context menus and write into your registry.
 
-**Macrocopy** is a dedicated, ultra-responsive desktop transfer manager inspired by the speed and clarity of **TeraCopy**, with a visual soul that blends nostalgic **Windows XP glossy tactility** and **Severance (Lumon MDR)** retro-futurist precision.
+**Macrocopy** is a single-binary, GPU-accelerated desktop transfer manager inspired by the speed and practicality of **TeraCopy**, fused with early-2000s **WinRAR / Windows XP glossy tactility** and **Severance (Lumon MDR)** retro-futurist precision.
 
-Drop it anywhere on a USB drive or desktop, run it, and transfer with complete control.
+Drop it onto any folder or USB drive, run it, and stay in complete control of every byte.
+
+<p align="center">
+  <img src="assets/screenshots/transfer-lumon-dark.png" alt="Macrocopy File Transfer Workspace — Lumon Dark" width="100%" />
+  <br/>
+  <em>Active transfer with real-time GPU throughput graph, persistent multi-queue sidebar, BLAKE3 streaming verification, and big-icon toolbar.</em>
+</p>
 
 ---
 
-## What You Can Do With Macrocopy
+## Highlights & Capabilities
 
-| Capability | Why You'll Love It |
+| Feature | What It Gives You |
 | :--- | :--- |
-| **Fast Copy & Safe Move** | Keeps your SSD/NVMe saturated with overlapped I/O and disk pre-allocation. In Move mode, source files are removed **only** after transfer & verification succeed. |
-| **One-Way Sync** | Copy only missing files (*Additive* — never overwrites anything) or update only newer/changed files (*Update* — `rsync`-style one-way sync) with a clear preview before starting. |
-| **Editable Transfer Queues** | Manage multiple transfers from the left queue sidebar. Uncheck individual files before or during a job, filter by status, and retry failed items with a single click. |
-| **Built-In File & Folder Pickers** | Browse drives with crisp **Papirus Yellow** folder & file-type icons, sort by **Name, Type, Size, or Modified**, type or paste destination paths, and create new target folders right inside the app — or drag & drop from anywhere. |
-| **Automatic Integrity Verification** | Verify every copied byte with **BLAKE3**, **xxHash3**, or **SHA-256** so you know your backups arrived intact. |
-| **Pause, Resume & Conflict Control** | Pause mid-transfer without losing progress. Resolve file collisions interactively (*Overwrite*, *Skip*, *Auto-Rename*, or *Apply to all*) and automate post-transfer actions (*Sound*, *Close*, *Sleep*, or *Shutdown*). |
-| **Live Speed Graph & Activity Log** | Watch real-time throughput (MB/s), peak/average speed, ETA, taskbar progress, and a clean per-file log rendered smoothly on the GPU. |
-| **Built-In Disk Power Tools** | **FastDelete** (multi-threaded parallel deletion for huge folders), **GUIFormat-style FAT32 Formatter** (formats > 32 GB drives up to 2 TB + exFAT/NTFS with OS drive protection), and **FATSorter** (physical FAT32 directory sorting for retro consoles & legacy audio). |
-| **Themes & Languages** | Switch live between **Lumon Dark**, **XP Daylight**, and **MDR Terminal** — with a custom theme-matched titlebar and **English**, **Português**, and **Español** support saved right next to the executable in `macrocopy.toml`. |
+| **High-Speed Copy & Safe Move** | Keeps NVMe, SSD, and HDD links saturated with double-buffered I/O and disk pre-allocation. In Move mode, source files are deleted **only** after transfer & hash verification succeed. |
+| **One-Way Sync** | Copy only missing files (*Additive* — never overwrites) or update only newer/changed files (*Update* — `rsync`-style) with a clear pre-transfer preview. |
+| **Persistent Multi-Queue History** | Every queue stays saved in a portable `macrocopy-history.json` right next to the app so you can inspect past transfers anytime. Includes **Master Queue controls** (*Run Queue*, *Pause All*, *Clean*) plus per-queue **Play/Pause/Remove**. |
+| **Smart Sequential Scheduling** | Never thrashes your disk by running queues in parallel automatically. Queues targeting the same drive auto-enqueue sequentially; targeting a separate HDD/SSD prompts you (recommending sequential execution while letting power users override). |
+| **Live Windows-Style Copy Graph** | Automatically expands during transfers to display a smooth GPU-rendered speed curve (MB/s), peak & average throughput, remaining ETA, media profile, and Lumon MDR status indicator. |
+| **On-the-Fly Integrity Verification** | Stream-verify every file with **BLAKE3**, **xxHash3**, or **SHA-256** and retry failed items individually or in batch. |
+| **Self-Contained File & Folder Explorer** | Zero OS-native file dialogs — browse drives with crisp **Papirus Yellow** SVG icons, expandable TreeView, sortable columns (**Name, Type, Size, Modified**), inline folder creation, drag & drop, and automatic hot-plug USB/HDD detection + manual **Reload**. |
+| **Built-In Disk Power Tools** | Native pure-Rust **FastDelete** (multi-threaded parallel shredder), **GUIFormat-style FAT32 Formatter** (> 32 GB up to 2 TB + exFAT/NTFS with hard OS-drive protection), and physical **FATSorter** for retro consoles & legacy audio players. |
+| **Multi-Language & One-Click Reset** | Live switching between **English**, **Português**, and **Español**, portable `macrocopy.toml` settings, and a safe two-step **Reset Application** inside Global Settings. |
+
+---
+
+## Three Built-In Themes
+
+Switch themes live inside **Global Settings** — complete with custom XP/95-style gradient titlebars, early-2000s glossy button bevels, and high-contrast inverted drive selection:
+
+| Theme | Aesthetic |
+| :--- | :--- |
+| **Lumon Dark** *(Default)* | Deep oceanic slate with luminous Lumon teal accents, sleek dark surfaces, and high-contrast readability for long sessions. |
+| **XP Daylight** | Classic Windows XP Luna royal-blue gradient titlebar, crisp daylight surfaces, glossy emerald Start button, and bright royal-blue selection bars. |
+| **MDR Terminal** | Vintage Severance CRT phosphor green-teal palette built for dark rooms and terminal enthusiasts. |
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/theme-xp-daylight.png" alt="Macrocopy — XP Daylight Theme" width="100%" />
+      <br/><strong>XP Daylight</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/theme-mdr-terminal.png" alt="Macrocopy — MDR Terminal Theme" width="100%" />
+      <br/><strong>MDR Terminal</strong>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Built-In Disk Power Tools
+
+Each disk tool gets its own dedicated full-window workspace right from the top WinRAR-style toolbar — written natively in **pure Rust** with zero external third-party utilities bundled:
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tool-disk-formatter.png" alt="Macrocopy Disk Formatter — FAT32 up to 2 TB" width="100%" />
+      <br/><strong>Disk Formatter (GUIFormat FAT32 &gt; 32 GB, exFAT, NTFS)</strong><br/>
+      <sub>Live FAT32 cluster geometry preview, hot-plug volume list, and hard OS-drive lock.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tool-fatsorter.png" alt="Macrocopy FATSorter — Physical FAT32 Directory Sorter" width="100%" />
+      <br/><strong>FATSorter (Physical FAT32 Directory Sorter)</strong><br/>
+      <sub>Atomically preserves LFN chains, pins Volume Label / <code>.</code> / <code>..</code>, and supports Dry Run preview.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="assets/screenshots/tool-fastdelete.png" alt="Macrocopy FastDelete — Multi-Threaded Parallel Deletion" width="76%" />
+      <br/><strong>FastDelete (Multi-Threaded Parallel Deletion)</strong><br/>
+      <sub>Shreds massive trees like <code>node_modules</code> or build folders in parallel, bypassing Recycle Bin, clearing read-only flags, and handling long paths (&gt; 260 chars).</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Self-Contained Explorer & Retro About
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/modal-source-picker.png" alt="Macrocopy Built-In Source File Explorer" width="100%" />
+      <br/><strong>Built-In Master-Detail Explorer</strong><br/>
+      <sub>Identical experience across Windows, Linux, and macOS with Papirus Yellow icons, sortable columns, and crisp GPU vector checkmarks.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/modal-about-zsnes.png" alt="Macrocopy About — Interactive ZSNES Water Ripple & Marquee" width="100%" />
+      <br/><strong>Interactive Retro About Screen</strong><br/>
+      <sub>Real-time 2D ZSNES water ripple physics (move or click to splash!), ZSNES Snow, Lumon MDR phosphor mode, and classic demoscene marquee scroller.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Truly Portable & Free Forever
 
-- **Zero Installer & Zero Registry Edits:** One standalone executable with all assets embedded. Put it on a flash drive and carry your settings with you.
-- **No Shell Hijacking:** Macrocopy never modifies your OS Explorer context menus or replaces system copy/paste unless you want to open it.
-- **100% Open Source (GPL-3.0):** Free software with no telemetry, no subscriptions, and no paywalled Pro tier.
+- **Zero Installer & Zero Registry Edits:** One standalone binary with all icons, fonts-independent vector checkmarks, and branding embedded inside.
+- **Zero Shell Hijacking:** Never modifies Explorer context menus or intercepts OS copy/paste behind your back.
+- **Portable Storage:** Saves preferences to `macrocopy.toml` and queue history to `macrocopy-history.json` right beside the executable — delete them anytime or click **Reset Application** inside Global Settings.
+- **100% Free & Open Source (GPL-3.0):** No telemetry, no accounts, no subscriptions, and no paywalled Pro tier.
 
 ---
 
 ## Getting Macrocopy
 
-### Download Portable Build
-Grab the latest portable release for **Windows**, **Linux**, or **macOS** from the [**Releases**](https://github.com/marcelofrau/macrocopy/releases) page, extract (or run the standalone `.exe`), and start transferring.
+### Download Portable Release
+Download the latest portable build for **Windows**, **Linux**, or **macOS** from [**Releases**](https://github.com/marcelofrau/macrocopy/releases) and run it directly — no installation required.
 
 ### Build From Source
-If you have [Rust](https://rustup.rs/) installed:
+With [Rust](https://rustup.rs/) installed:
 
 ```bash
 git clone https://github.com/marcelofrau/macrocopy.git
@@ -71,6 +150,14 @@ cargo build --release -p macrocopy
 ```
 
 The standalone portable binary will be ready at `target/release/macrocopy` (`macrocopy.exe` on Windows).
+
+### Optional Launch Flags
+You can jump directly into a specific theme or workspace from shortcuts or the command line:
+
+```bash
+macrocopy --theme xp              # lumon | xp | mdr
+macrocopy --section formatter     # transfer | fastdelete | formatter | fatsorter
+```
 
 ---
 

@@ -21,10 +21,11 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
     let plan = summarize_plan(&app.queue);
     let is_running = app.is_active_job_running();
     let is_paused = is_running && app.is_active_job_paused();
+    let show_live = is_running || app.demo_mode;
     let tel = app.active_job_telemetry();
     let hist = app.active_job_speed_history();
 
-    let overall_pct = if is_running || app.last_summary.is_some() {
+    let overall_pct = if show_live || app.last_summary.is_some() {
         tel.overall_fraction()
     } else {
         0.0
@@ -80,12 +81,12 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if is_running {
+                        .text_color(if show_live {
                             theme.accent_teal
                         } else {
                             theme.text_secondary
                         })
-                        .child(if is_running {
+                        .child(if show_live {
                             format_speed(tel.current_speed_bps)
                         } else {
                             tr.phase_label(phase).to_string()
@@ -100,7 +101,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                 .gap_2()
                 .text_xs()
                 .text_color(theme.text_muted)
-                .when_some(tel.eta_secs.filter(|_| is_running), |el, eta| {
+                .when_some(tel.eta_secs.filter(|_| show_live), |el, eta| {
                     el.child(format!("ETA {}", format_duration(eta)))
                 })
                 .child(bytes_counter),
@@ -438,8 +439,8 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
         );
 
     // Row 3: Sleek Animated Progress Ribbon + Expandable Windows-Style Live Throughput Graph
-    let active_stream = is_running && !is_paused;
-    let graph_expanded = is_running || app.show_inline_graph;
+    let active_stream = (is_running && !is_paused) || app.demo_mode;
+    let graph_expanded = show_live || app.show_inline_graph;
     let progress_ribbon = div()
         .flex()
         .flex_col()
@@ -484,7 +485,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                 }),
         )
         .when(
-            is_running || app.last_summary.is_some() || app.show_inline_graph,
+            show_live || app.last_summary.is_some() || app.show_inline_graph,
             |el| {
                 el.child(
                     div()
