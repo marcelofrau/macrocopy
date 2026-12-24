@@ -392,7 +392,118 @@ impl MacrocopyApp {
         };
         app.push_log("Macrocopy ready.", LogLevel::Info);
         app.refresh_browser();
+
+        // Background hot-plug volume watcher: auto-detects newly inserted or removed USB/external drives
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_secs(2)).await;
+                let fresh = cx
+                    .background_executor()
+                    .spawn(async { list_volumes() })
+                    .await;
+                let alive = this
+                    .update(cx, |app, cx| {
+                        app.apply_volumes_update(fresh, false, cx);
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
+
         app
+    }
+
+    /// Manually reloads all storage volumes & refreshes the active file browser without blocking UI.
+    pub fn reload_volumes(&mut self, cx: &mut Context<Self>) {
+        self.status_banner = Some("Scanning storage volumes...".to_string());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let fresh = cx
+                .background_executor()
+                .spawn(async { list_volumes() })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.apply_volumes_update(fresh, true, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn apply_volumes_update(
+        &mut self,
+        fresh: Vec<VolumeInfo>,
+        manual: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let old_sig: Vec<(&PathBuf, &str, Option<u64>)> = self
+            .volumes
+            .iter()
+            .map(|v| (&v.path, v.label.as_str(), v.total_bytes))
+            .collect();
+        let new_sig: Vec<(&PathBuf, &str, Option<u64>)> = fresh
+            .iter()
+            .map(|v| (&v.path, v.label.as_str(), v.total_bytes))
+            .collect();
+
+        let changed = old_sig != new_sig;
+        if !changed && !manual {
+            return;
+        }
+
+        let added: Vec<String> = fresh
+            .iter()
+            .filter(|v| !self.volumes.iter().any(|o| o.path == v.path))
+            .map(|v| v.label.clone())
+            .collect();
+        let removed: Vec<String> = self
+            .volumes
+            .iter()
+            .filter(|o| !fresh.iter().any(|v| v.path == o.path))
+            .map(|o| o.label.clone())
+            .collect();
+
+        self.volumes = fresh;
+
+        // Keep Disk Tools selected drive valid; auto-pick a newly plugged removable drive if none active
+        if let Some(sel) = &self.tool_volume
+            && !self.volumes.iter().any(|v| &v.path == sel)
+        {
+            self.tool_volume = None;
+            self.format_armed = false;
+        }
+        if self.tool_volume.is_none() {
+            self.tool_volume = self
+                .volumes
+                .iter()
+                .find(|v| validate_format_target(&v.path).is_ok())
+                .map(|v| v.path.clone());
+        }
+
+        // Refresh TreeView & current browser directory so popups immediately show new drives
+        self.rebuild_tree_rows();
+        if manual || self.show_source_picker || self.show_target_picker {
+            self.load_detail_entries();
+        }
+
+        if !added.is_empty() {
+            let msg = format!("Drive connected: {}", added.join(", "));
+            self.status_banner = Some(msg.clone());
+            self.push_log(msg, LogLevel::Success);
+        } else if !removed.is_empty() {
+            let msg = format!("Drive removed: {}", removed.join(", "));
+            self.status_banner = Some(msg.clone());
+            self.push_log(msg, LogLevel::Warn);
+        } else if manual {
+            self.status_banner = Some(format!(
+                "Reloaded {} storage volume(s).",
+                self.volumes.len()
+            ));
+        }
+
+        cx.notify();
     }
 
     pub fn theme(&self) -> Theme {

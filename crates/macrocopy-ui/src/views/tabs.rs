@@ -454,10 +454,43 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                 .gap_1p5()
                 .child(
                     div()
-                        .text_xs()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(theme.text_muted)
-                        .child("VOLUME FREE SPACE"),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.text_muted)
+                                .child("VOLUME FREE SPACE"),
+                        )
+                        .child(
+                            div()
+                                .id("target-tab-reload-vols")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_panel)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.text_secondary)
+                                .hover(|s| {
+                                    s.bg(theme.bg_hover)
+                                        .border_color(theme.accent_teal)
+                                        .text_color(theme.text_primary)
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.reload_volumes(cx);
+                                }))
+                                .child(icon_img("retry", 14.0))
+                                .child(tr.reload()),
+                        ),
                 )
                 .children(app.volumes.iter().enumerate().map(|(i, vol)| {
                     let vpath = vol.path.clone();

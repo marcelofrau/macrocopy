@@ -502,15 +502,29 @@ pub fn render_source_picker_modal(
                                 .child(
                                     div()
                                         .id("sp-refresh-btn")
-                                        .p_1()
-                                        .rounded_sm()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .px_2p5()
+                                        .py_1()
+                                        .rounded_md()
                                         .cursor_pointer()
-                                        .hover(|s| s.bg(theme.bg_hover))
+                                        .bg(theme.bg_card)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.text_secondary)
+                                        .hover(|s| {
+                                            s.bg(theme.bg_hover)
+                                                .border_color(theme.accent_teal)
+                                                .text_color(theme.text_primary)
+                                        })
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.refresh_browser();
-                                            cx.notify();
+                                            this.reload_volumes(cx);
                                         }))
-                                        .child(icon_img("retry", 14.0)),
+                                        .child(icon_img("retry", 15.0))
+                                        .child(tr.reload()),
                                 ),
                         ),
                 )

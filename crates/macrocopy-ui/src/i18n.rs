@@ -297,6 +297,14 @@ impl Tr {
         }
     }
 
+    pub fn reload(self) -> &'static str {
+        match self.0 {
+            Language::English => "Reload",
+            Language::Portuguese => "Recarregar",
+            Language::Spanish => "Recargar",
+        }
+    }
+
     pub fn filter_all(self) -> &'static str {
         match self.0 {
             Language::English => "All",

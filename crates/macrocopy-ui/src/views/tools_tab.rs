@@ -229,20 +229,27 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                         .id("tools-refresh-vols")
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .w(px(28.0))
-                        .h(px(26.0))
+                        .gap_1p5()
+                        .px_2p5()
+                        .py_1()
                         .rounded_md()
                         .cursor_pointer()
                         .bg(theme.bg_card)
                         .border_1()
                         .border_color(theme.border)
-                        .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text_secondary)
+                        .hover(|s| {
+                            s.bg(theme.bg_hover)
+                                .border_color(theme.accent_teal)
+                                .text_color(theme.text_primary)
+                        })
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.volumes = macrocopy_core::browser::list_volumes();
-                            cx.notify();
+                            this.reload_volumes(cx);
                         }))
-                        .child(icon_img("retry", 15.0)),
+                        .child(icon_img("retry", 15.0))
+                        .child(app.tr().reload()),
                 ),
         )
         .child(
