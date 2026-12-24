@@ -523,7 +523,7 @@ pub fn render_source_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.reload_volumes(cx);
                                         }))
-                                        .child(icon_img("retry", 15.0))
+                                        .child(icon_img("retry", 20.0))
                                         .child(tr.reload()),
                                 ),
                         ),
@@ -671,7 +671,7 @@ pub fn render_source_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.close_source_picker(cx);
                                         }))
-                                        .child(icon_img("close", 15.0))
+                                        .child(icon_img("close", 22.0))
                                         .child(tr.cancel()),
                                 )
                                 .child(
@@ -706,7 +706,7 @@ pub fn render_source_picker_modal(
                                             } else {
                                                 "add"
                                             },
-                                            17.0,
+                                            24.0,
                                         ))
                                         .child(if app.source_picker_for_delete {
                                             if selected_count > 0 {

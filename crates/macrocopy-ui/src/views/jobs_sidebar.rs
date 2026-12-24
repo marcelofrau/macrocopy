@@ -230,7 +230,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .flex()
                 .items_center()
                 .justify_between()
-                .h(px(42.0))
+                .h(px(46.0))
                 .px_3()
                 .border_b_1()
                 .border_color(theme.border)
@@ -261,7 +261,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.create_new_job(cx);
                         }))
-                        .child(icon_img("new-job", 16.0))
+                        .child(icon_img("new-job", 22.0))
                         .child(tr.new_btn()),
                 ),
         )

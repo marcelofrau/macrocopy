@@ -249,7 +249,7 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.reload_volumes(cx);
                         }))
-                        .child(icon_img("retry", 15.0))
+                        .child(icon_img("retry", 20.0))
                         .child(app.tr().reload()),
                 ),
         )
@@ -458,7 +458,7 @@ pub fn render_fast_delete_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker_for_delete(cx);
                                 }))
-                                .child(icon_img("add", 17.0))
+                                .child(icon_img("add", 24.0))
                                 .child("Add Targets"),
                         )
                         .when(!app.fast_delete_armed, |el| {
@@ -485,7 +485,7 @@ pub fn render_fast_delete_workspace(
                                             cx.notify();
                                         }
                                     }))
-                                    .child(icon_img("fast-delete", 17.0))
+                                    .child(icon_img("fast-delete", 24.0))
                                     .child(format!("Arm FastDelete ({count})")),
                             )
                         })
@@ -509,7 +509,7 @@ pub fn render_fast_delete_workspace(
                                         this.fast_delete_armed = false;
                                         cx.notify();
                                     }))
-                                    .child(icon_img("close", 15.0))
+                                    .child(icon_img("close", 22.0))
                                     .child("Cancel"),
                             )
                             .child(
@@ -533,7 +533,7 @@ pub fn render_fast_delete_workspace(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.run_fast_delete(cx);
                                     }))
-                                    .child(icon_img("fast-delete", 17.0))
+                                    .child(icon_img("fast-delete", 24.0))
                                     .child(format!("Permanently Delete ({count})")),
                             )
                         }),
@@ -611,7 +611,7 @@ pub fn render_fast_delete_workspace(
                                 this.fast_delete_armed = false;
                                 cx.notify();
                             }))
-                            .child(icon_img("clear", 14.0))
+                            .child(icon_img("clear", 20.0))
                             .child("Clear List"),
                     )
                 }),
@@ -953,7 +953,7 @@ pub fn render_formatter_workspace(
                                                     cx.notify();
                                                 }
                                             }))
-                                            .child(icon_img("disk-format", 18.0))
+                                            .child(icon_img("disk-format", 24.0))
                                             .child("Arm Format..."),
                                     )
                                 })
@@ -977,7 +977,7 @@ pub fn render_formatter_workspace(
                                                 this.format_armed = false;
                                                 cx.notify();
                                             }))
-                                            .child(icon_img("close", 15.0))
+                                            .child(icon_img("close", 22.0))
                                             .child("Cancel"),
                                     )
                                     .child(
@@ -1001,7 +1001,7 @@ pub fn render_formatter_workspace(
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.run_format_volume(cx);
                                             }))
-                                            .child(icon_img("disk-format", 18.0))
+                                            .child(icon_img("disk-format", 24.0))
                                             .child(SharedString::from(format!(
                                                 "Erase & Format {vol_title}"
                                             ))),
@@ -1295,7 +1295,7 @@ pub fn render_fatsorter_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(true, cx);
                                 }))
-                                .child(icon_img("dry-run", 17.0))
+                                .child(icon_img("dry-run", 24.0))
                                 .child("Preview (Dry Run)"),
                         )
                         .child(
@@ -1319,7 +1319,7 @@ pub fn render_fatsorter_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(false, cx);
                                 }))
-                                .child(icon_img("fat-sorter", 17.0))
+                                .child(icon_img("fat-sorter", 24.0))
                                 .child("Sort FAT32 Volume"),
                         ),
                 )

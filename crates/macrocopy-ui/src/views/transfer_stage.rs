@@ -131,8 +131,8 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .gap_1p5()
-                                .w(px(106.0))
+                                .gap_2()
+                                .w(px(116.0))
                                 .px_3()
                                 .py_1p5()
                                 .rounded_md()
@@ -147,7 +147,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker(cx);
                                 }))
-                                .child(icon_img("source", 16.0))
+                                .child(icon_img("source", 22.0))
                                 .child(tr.source()),
                         )
                         .child(
@@ -194,8 +194,8 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .gap_1p5()
-                                .w(px(106.0))
+                                .gap_2()
+                                .w(px(116.0))
                                 .px_3()
                                 .py_1p5()
                                 .rounded_md()
@@ -210,7 +210,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))
-                                .child(icon_img("target", 16.0))
+                                .child(icon_img("target", 22.0))
                                 .child(tr.target()),
                         )
                         .child(
@@ -300,7 +300,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_mode(mode, cx);
                         }))
-                        .child(icon_img(icon_key, 17.0))
+                        .child(icon_img(icon_key, 24.0))
                         .child(tr.mode_label(mode))
                 }))
                 .child(div().w(px(6.0)))
@@ -327,7 +327,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.start_full_queue(cx);
                             }))
-                            .child(icon_img("play", 17.0))
+                            .child(icon_img("play", 24.0))
                             .child(tr.start()),
                     )
                 })
@@ -353,7 +353,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_pause(cx);
                             }))
-                            .child(icon_img(if is_paused { "play" } else { "pause" }, 17.0))
+                            .child(icon_img(if is_paused { "play" } else { "pause" }, 24.0))
                             .child(if is_paused { tr.resume() } else { tr.pause() }),
                     )
                     .child(
@@ -377,7 +377,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.cancel_transfer(cx);
                             }))
-                            .child(icon_img("stop", 17.0))
+                            .child(icon_img("stop", 24.0))
                             .child(tr.stop()),
                     )
                 }),
@@ -407,7 +407,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cycle_conflict_policy(cx);
                         }))
-                        .child(icon_img("conflict", 16.0))
+                        .child(icon_img("conflict", 22.0))
                         .child(SharedString::from(
                             tr.conflict_label(app.options.conflict_policy),
                         )),
@@ -432,7 +432,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cycle_hash_algo(cx);
                         }))
-                        .child(icon_img("verify", 16.0))
+                        .child(icon_img("verify", 22.0))
                         .child(app.options.hash_algorithm.short_label()),
                 ),
         );

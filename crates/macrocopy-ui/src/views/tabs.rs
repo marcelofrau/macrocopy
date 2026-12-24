@@ -294,7 +294,7 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                             this.activity_log.clear();
                             cx.notify();
                         }))
-                        .child(icon_img("clear", 14.0))
+                        .child(icon_img("clear", 20.0))
                         .child("Clear Log"),
                 ),
         )
@@ -375,7 +375,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))
-                                .child(icon_img("target", 17.0))
+                                .child(icon_img("target", 24.0))
                                 .child(tr.change_target()),
                         ),
                 ),
@@ -491,7 +491,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.reload_volumes(cx);
                                 }))
-                                .child(icon_img("retry", 14.0))
+                                .child(icon_img("retry", 20.0))
                                 .child(tr.reload()),
                         ),
                 )

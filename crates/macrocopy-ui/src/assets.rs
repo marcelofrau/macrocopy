@@ -187,7 +187,7 @@ pub fn icon_img(name: &str, size_px: f32) -> Img {
     use gpui::Styled;
     let resource = if let Some(papirus_name) = name.strip_prefix("papirus:") {
         SharedString::from(format!("icons/papirus/{papirus_name}.svg"))
-    } else if size_px > 20.0 {
+    } else if size_px >= 20.0 {
         SharedString::from(format!("icons/{name}-lg.png"))
     } else {
         SharedString::from(format!("icons/{name}.png"))

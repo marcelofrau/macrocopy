@@ -19,7 +19,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
         .items_center()
         .justify_between()
         .w_full()
-        .h(px(42.0))
+        .h(px(46.0))
         .px_3()
         .gap_2()
         .bg(theme.bg_app)
@@ -94,7 +94,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_all_queue_enabled(true, cx);
                         }))
-                        .child(icon_img("check-all", 15.0))
+                        .child(icon_img("check-all", 20.0))
                         .child(tr.check_all()),
                 )
                 .child(
@@ -116,7 +116,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_all_queue_enabled(false, cx);
                         }))
-                        .child(icon_img("uncheck-all", 15.0))
+                        .child(icon_img("uncheck-all", 20.0))
                         .child(tr.uncheck_all()),
                 )
                 .when(error_count > 0 && !is_running, |el| {
@@ -141,7 +141,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.retry_failed_items(None, cx);
                             }))
-                            .child(icon_img("retry", 15.0))
+                            .child(icon_img("retry", 20.0))
                             .child(format!("{} ({error_count})", tr.retry())),
                     )
                 })
@@ -165,7 +165,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.clear_queue(cx);
                             }))
-                            .child(icon_img("clear", 15.0))
+                            .child(icon_img("clear", 20.0))
                             .child(tr.clear()),
                     )
                 }),

@@ -223,7 +223,7 @@ pub fn render_conflict_modal(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Skip, cx);
                                 }))
-                                .child(icon_img("skip", 16.0))
+                                .child(icon_img("skip", 24.0))
                                 .child("Skip"),
                         )
                         .child(
@@ -247,7 +247,7 @@ pub fn render_conflict_modal(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Rename, cx);
                                 }))
-                                .child(icon_img("rename", 16.0))
+                                .child(icon_img("rename", 24.0))
                                 .child("Auto-Rename"),
                         )
                         .child(
@@ -271,7 +271,7 @@ pub fn render_conflict_modal(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Overwrite, cx);
                                 }))
-                                .child(icon_img("overwrite", 16.0))
+                                .child(icon_img("overwrite", 24.0))
                                 .child("Overwrite"),
                         ),
                 ),
@@ -528,7 +528,7 @@ pub fn render_target_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.reload_volumes(cx);
                                         }))
-                                        .child(icon_img("retry", 14.0))
+                                        .child(icon_img("retry", 20.0))
                                         .child(tr.reload()),
                                 ),
                         ),
@@ -626,7 +626,7 @@ pub fn render_target_picker_modal(
                                                 cx.notify();
                                             }
                                         }))
-                                        .child(icon_img("paste", 15.0))
+                                        .child(icon_img("paste", 20.0))
                                         .child(tr.paste()),
                                 )
                                 .child(
@@ -654,7 +654,7 @@ pub fn render_target_picker_modal(
                                             window.focus(&this.target_picker_focus, cx);
                                             cx.notify();
                                         }))
-                                        .child(icon_img("clear", 15.0))
+                                        .child(icon_img("clear", 20.0))
                                         .child(tr.clear()),
                                 ),
                         )
@@ -836,7 +836,7 @@ pub fn render_target_picker_modal(
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.start_new_folder_prompt(window, cx);
                                 }))
-                                .child(icon_img("new-folder", 18.0))
+                                .child(icon_img("new-folder", 24.0))
                                 .child(tr.new_folder_btn().trim_start_matches("+ ")),
                         )
                         .child(
@@ -865,7 +865,7 @@ pub fn render_target_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.close_target_picker(cx);
                                         }))
-                                        .child(icon_img("close", 15.0))
+                                        .child(icon_img("close", 22.0))
                                         .child(tr.cancel()),
                                 )
                                 .child(
@@ -889,7 +889,7 @@ pub fn render_target_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.confirm_target_picker(cx);
                                         }))
-                                        .child(icon_img("target", 17.0))
+                                        .child(icon_img("target", 24.0))
                                         .child(tr.set_target_btn()),
                                 ),
                         ),
@@ -1018,7 +1018,9 @@ pub fn render_global_settings_modal(
                             tr.language_label(),
                             div()
                                 .flex()
+                                .items_center()
                                 .gap_1p5()
+                                .child(icon_img("globe", 22.0))
                                 .children(Language::all().iter().enumerate().map(|(i, &lang)| {
                                     let active = app.language == lang;
                                     div()
@@ -1060,7 +1062,9 @@ pub fn render_global_settings_modal(
                             tr.theme_label(),
                             div()
                                 .flex()
+                                .items_center()
                                 .gap_1p5()
+                                .child(icon_img("palette", 22.0))
                                 .children(
                                     [
                                         ThemeMode::LumonDark,
@@ -1410,7 +1414,7 @@ pub fn render_global_settings_modal(
                                     this.show_global_settings = false;
                                     cx.notify();
                                 }))
-                                .child(icon_img("done", 16.0))
+                                .child(icon_img("done", 22.0))
                                 .child(tr.close()),
                         ),
                 ),
@@ -1770,7 +1774,7 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                             this.show_about = false;
                                             cx.notify();
                                         }))
-                                        .child(icon_img("close", 15.0))
+                                        .child(icon_img("close", 22.0))
                                         .child(tr.close()),
                                 ),
                         ),

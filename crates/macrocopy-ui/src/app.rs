@@ -1980,7 +1980,7 @@ impl Render for MacrocopyApp {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(42.0))
+            .h(px(44.0))
             .pl(if cfg!(target_os = "macos") {
                 px(76.0)
             } else {
@@ -2007,8 +2007,8 @@ impl Render for MacrocopyApp {
                     .gap_2p5()
                     .child(
                         branding_img("app-icon-sm.png")
-                            .w(px(24.0))
-                            .h(px(24.0))
+                            .w(px(26.0))
+                            .h(px(26.0))
                             .flex_shrink_0(),
                     )
                     .child(
@@ -2041,59 +2041,12 @@ impl Render for MacrocopyApp {
                     .gap_1p5()
                     .child(
                         div()
-                            .id("cycle-lang-btn")
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.titlebar_text)
-                            .hover(|s| s.bg(theme.titlebar_hover))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let next = match this.language {
-                                    Language::English => Language::Portuguese,
-                                    Language::Portuguese => Language::Spanish,
-                                    Language::Spanish => Language::English,
-                                };
-                                this.set_language(next, cx);
-                            }))
-                            .child(icon_img("globe", 16.0))
-                            .child(self.language.code()),
-                    )
-                    .child(
-                        div()
-                            .id("cycle-theme-btn")
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.titlebar_muted)
-                            .hover(|s| s.bg(theme.titlebar_hover).text_color(theme.titlebar_text))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.theme_mode = this.theme_mode.next();
-                                this.persist_config();
-                                cx.notify();
-                            }))
-                            .child(icon_img("palette", 16.0))
-                            .child(SharedString::from(self.theme_mode.label())),
-                    )
-                    .child(
-                        div()
                             .id("open-global-settings-btn")
                             .flex()
                             .items_center()
                             .justify_center()
-                            .w(px(34.0))
-                            .h(px(30.0))
+                            .w(px(36.0))
+                            .h(px(34.0))
                             .rounded_md()
                             .cursor_pointer()
                             .bg(if self.show_global_settings {
@@ -2109,7 +2062,7 @@ impl Render for MacrocopyApp {
                                 this.show_target_picker = false;
                                 cx.notify();
                             }))
-                            .child(icon_img("settings", 18.0)),
+                            .child(icon_img("settings", 24.0)),
                     )
                     .child(
                         div()
@@ -2117,8 +2070,8 @@ impl Render for MacrocopyApp {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .w(px(34.0))
-                            .h(px(30.0))
+                            .w(px(36.0))
+                            .h(px(34.0))
                             .rounded_md()
                             .cursor_pointer()
                             .bg(if self.show_about {
@@ -2130,7 +2083,7 @@ impl Render for MacrocopyApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_about(cx);
                             }))
-                            .child(icon_img("about", 18.0)),
+                            .child(icon_img("about", 24.0)),
                     )
                     .when(!cfg!(target_os = "macos"), |el| {
                         el.child(div().w(px(1.0)).h(px(20.0)).mx_1().bg(rgba(0xffffff38)))
@@ -2209,7 +2162,7 @@ impl Render for MacrocopyApp {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(72.0))
+            .h(px(76.0))
             .px_3()
             .bg(theme.toolbar_bg())
             .border_b_1()
@@ -2269,7 +2222,7 @@ impl Render for MacrocopyApp {
                                         }
                                         cx.notify();
                                     }))
-                                    .child(icon_img(sec.icon(), 30.0))
+                                    .child(icon_img(sec.icon(), 34.0))
                                     .child(
                                         div()
                                             .text_xs()
