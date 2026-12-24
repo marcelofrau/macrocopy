@@ -6,6 +6,7 @@ use crate::assets::{branding_img, icon_img};
 use crate::theme::Theme;
 use crate::widgets::about_demo::{AboutEffectMode, render_about_marquee};
 use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card, animate_pulse_glow};
+use crate::widgets::checkbox::render_checkbox;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, MouseButton,
@@ -170,26 +171,7 @@ pub fn render_conflict_modal(
                                     cx.notify();
                                 }
                             }))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .w(px(14.0))
-                                    .h(px(14.0))
-                                    .rounded_sm()
-                                    .bg(if apply_all {
-                                        theme.accent_teal
-                                    } else {
-                                        theme.bg_app
-                                    })
-                                    .border_1()
-                                    .border_color(theme.border_accent)
-                                    .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(theme.bg_app)
-                                    .child(if apply_all { "x" } else { "" }),
-                            )
+                            .child(render_checkbox(apply_all, theme))
                             .child(
                                 div()
                                     .text_xs()
@@ -1318,26 +1300,7 @@ pub fn render_global_settings_modal(
                                         this.persist_config();
                                         cx.notify();
                                     }))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .w(px(14.0))
-                                            .h(px(14.0))
-                                            .rounded_sm()
-                                            .bg(if app.show_hidden {
-                                                theme.accent_teal
-                                            } else {
-                                                theme.bg_app
-                                            })
-                                            .border_1()
-                                            .border_color(theme.border_accent)
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(theme.bg_app)
-                                            .child(if app.show_hidden { "x" } else { "" }),
-                                    )
+                                    .child(render_checkbox(app.show_hidden, theme))
                                     .child(
                                         div()
                                             .text_xs()
@@ -1491,42 +1454,10 @@ pub fn render_global_settings_modal(
                                                 this.persist_config();
                                                 cx.notify();
                                             }))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .w(px(14.0))
-                                                    .h(px(14.0))
-                                                    .rounded_sm()
-                                                    .bg(
-                                                        if app
-                                                            .config
-                                                            .default_options
-                                                            .use_temp_part_file
-                                                        {
-                                                            theme.accent_teal
-                                                        } else {
-                                                            theme.bg_app
-                                                        },
-                                                    )
-                                                    .border_1()
-                                                    .border_color(theme.border_accent)
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .text_color(theme.bg_app)
-                                                    .child(
-                                                        if app
-                                                            .config
-                                                            .default_options
-                                                            .use_temp_part_file
-                                                        {
-                                                            "x"
-                                                        } else {
-                                                            ""
-                                                        },
-                                                    ),
-                                            )
+                                            .child(render_checkbox(
+                                                app.config.default_options.use_temp_part_file,
+                                                theme,
+                                            ))
                                             .child(
                                                 div()
                                                     .text_xs()
@@ -1552,42 +1483,10 @@ pub fn render_global_settings_modal(
                                                 this.persist_config();
                                                 cx.notify();
                                             }))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .w(px(14.0))
-                                                    .h(px(14.0))
-                                                    .rounded_sm()
-                                                    .bg(
-                                                        if app
-                                                            .config
-                                                            .default_options
-                                                            .preserve_timestamps
-                                                        {
-                                                            theme.accent_teal
-                                                        } else {
-                                                            theme.bg_app
-                                                        },
-                                                    )
-                                                    .border_1()
-                                                    .border_color(theme.border_accent)
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .text_color(theme.bg_app)
-                                                    .child(
-                                                        if app
-                                                            .config
-                                                            .default_options
-                                                            .preserve_timestamps
-                                                        {
-                                                            "x"
-                                                        } else {
-                                                            ""
-                                                        },
-                                                    ),
-                                            )
+                                            .child(render_checkbox(
+                                                app.config.default_options.preserve_timestamps,
+                                                theme,
+                                            ))
                                             .child(
                                                 div()
                                                     .text_xs()

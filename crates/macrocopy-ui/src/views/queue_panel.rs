@@ -3,6 +3,7 @@
 use crate::app::{MacrocopyApp, QueueFilter};
 use crate::assets::{icon_img, papirus_file_icon};
 use crate::widgets::anim::{animate_gentle_float, animate_pulse_glow};
+use crate::widgets::checkbox::render_checkbox;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, uniform_list};
 use macrocopy_core::planner::{ItemStatus, PlannedAction};
 use macrocopy_core::telemetry::format_bytes;
@@ -355,31 +356,11 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                             .child(
                                 div()
                                     .id(("q-chk", row_ix))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .w(px(14.0))
-                                    .h(px(14.0))
-                                    .rounded_sm()
                                     .cursor_pointer()
-                                    .bg(if enabled {
-                                        theme.accent_teal
-                                    } else {
-                                        theme.bg_panel
-                                    })
-                                    .border_1()
-                                    .border_color(if enabled {
-                                        theme.accent_teal
-                                    } else {
-                                        theme.border
-                                    })
-                                    .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(theme.bg_app)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle_queue_item(item_id, cx);
                                     }))
-                                    .child(if enabled { "x" } else { "" }),
+                                    .child(render_checkbox(enabled, theme)),
                             )
                             .child(
                                 div()

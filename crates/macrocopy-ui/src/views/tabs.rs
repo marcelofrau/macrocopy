@@ -5,6 +5,7 @@
 
 use crate::app::{LogLevel, MacrocopyApp};
 use crate::assets::icon_img;
+use crate::widgets::checkbox::render_checkbox;
 use crate::widgets::throughput_chart::render_throughput_chart;
 
 use gpui::{
@@ -766,30 +767,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             this.persist_config();
                             cx.notify();
                         }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(14.0))
-                                .h(px(14.0))
-                                .rounded_sm()
-                                .bg(if app.options.use_temp_part_file {
-                                    theme.accent_teal
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(theme.border_accent)
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
-                                .child(if app.options.use_temp_part_file {
-                                    "x"
-                                } else {
-                                    ""
-                                }),
-                        )
+                        .child(render_checkbox(app.options.use_temp_part_file, theme))
                         .child(
                             div()
                                 .text_xs()
@@ -809,30 +787,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             this.persist_config();
                             cx.notify();
                         }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(14.0))
-                                .h(px(14.0))
-                                .rounded_sm()
-                                .bg(if app.options.preserve_timestamps {
-                                    theme.accent_teal
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(theme.border_accent)
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
-                                .child(if app.options.preserve_timestamps {
-                                    "x"
-                                } else {
-                                    ""
-                                }),
-                        )
+                        .child(render_checkbox(app.options.preserve_timestamps, theme))
                         .child(
                             div()
                                 .text_xs()

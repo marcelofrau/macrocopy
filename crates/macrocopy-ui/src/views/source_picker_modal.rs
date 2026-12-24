@@ -5,6 +5,7 @@
 use crate::app::{BrowserSortColumn, MacrocopyApp, TreeRowKind};
 use crate::assets::{icon_img, papirus_file_icon};
 use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card};
+use crate::widgets::checkbox::render_checkbox;
 use gpui::{
     AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgba,
     uniform_list,
@@ -322,32 +323,12 @@ pub fn render_source_picker_modal(
                         .child(
                             div()
                                 .id(("sp-chk", ix))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(15.0))
-                                .h(px(15.0))
                                 .flex_shrink_0()
-                                .rounded_sm()
                                 .cursor_pointer()
-                                .bg(if is_selected {
-                                    theme.accent_teal
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(if is_selected {
-                                    theme.accent_teal
-                                } else {
-                                    theme.border
-                                })
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle_browser_select(check_path.clone(), cx);
                                 }))
-                                .child(if is_selected { "x" } else { "" }),
+                                .child(render_checkbox(is_selected, theme)),
                         )
                         .child(
                             div()

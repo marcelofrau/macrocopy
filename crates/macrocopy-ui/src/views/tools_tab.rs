@@ -6,6 +6,7 @@
 use crate::app::MacrocopyApp;
 use crate::assets::{icon_img, papirus_file_icon};
 use crate::widgets::anim::{animate_gentle_float, animate_pulse_glow};
+use crate::widgets::checkbox::render_checkbox;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, SharedString,
     bounce, div, ease_in_out, prelude::*, px, relative, uniform_list,
@@ -1217,30 +1218,7 @@ pub fn render_fatsorter_workspace(
                                         !this.fatsort_opts.folders_first;
                                     cx.notify();
                                 }))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .w(px(14.0))
-                                        .h(px(14.0))
-                                        .rounded_sm()
-                                        .bg(if app.fatsort_opts.folders_first {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.bg_panel
-                                        })
-                                        .border_1()
-                                        .border_color(theme.border_accent)
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.bg_app)
-                                        .child(if app.fatsort_opts.folders_first {
-                                            "x"
-                                        } else {
-                                            ""
-                                        }),
-                                )
+                                .child(render_checkbox(app.fatsort_opts.folders_first, theme))
                                 .child(
                                     div()
                                         .text_xs()
@@ -1259,26 +1237,7 @@ pub fn render_fatsorter_workspace(
                                     this.fatsort_opts.recursive = !this.fatsort_opts.recursive;
                                     cx.notify();
                                 }))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .w(px(14.0))
-                                        .h(px(14.0))
-                                        .rounded_sm()
-                                        .bg(if app.fatsort_opts.recursive {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.bg_panel
-                                        })
-                                        .border_1()
-                                        .border_color(theme.border_accent)
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.bg_app)
-                                        .child(if app.fatsort_opts.recursive { "x" } else { "" }),
-                                )
+                                .child(render_checkbox(app.fatsort_opts.recursive, theme))
                                 .child(
                                     div()
                                         .text_xs()
