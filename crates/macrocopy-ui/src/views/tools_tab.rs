@@ -18,15 +18,20 @@ use macrocopy_core::formatter::{
 use macrocopy_core::telemetry::format_bytes;
 use std::time::Duration;
 
-/// Clean full-height scrollable Drive List Table shared by Disk Formatter and FATSorter.
-fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+/// Clean full-height scrollable Drive List Table shared by Disk Formatter, FATSorter, Image Flasher,
+/// Flash Tester, and Benchmark. When `allow_os_drive` is false, OS volumes (`C:\` / `/`) are locked.
+pub(crate) fn render_drive_column(
+    app: &MacrocopyApp,
+    allow_os_drive: bool,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
     let theme = app.theme();
     let vol_count = app.volumes.len();
 
     let drive_list = uniform_list(
         "tools-drive-list",
         vol_count,
-        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+        cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
             let theme = this.theme();
             let mut rows = Vec::with_capacity(range.len());
 
@@ -34,7 +39,7 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                 let Some(vol) = this.volumes.get(i) else {
                     continue;
                 };
-                let is_safe = validate_format_target(&vol.path).is_ok();
+                let is_safe = allow_os_drive || validate_format_target(&vol.path).is_ok();
                 let selected = this.tool_volume.as_ref() == Some(&vol.path);
                 let vpath = vol.path.clone();
 
@@ -116,6 +121,7 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                             if is_safe {
                                 this.tool_volume = Some(vpath.clone());
                                 this.format_armed = false;
+                                this.flasher_armed = false;
                                 cx.notify();
                             }
                         }))
@@ -726,7 +732,7 @@ pub fn render_formatter_workspace(
         .w_full()
         .bg(theme.bg_app)
         .overflow_hidden()
-        .child(render_drive_column(app, cx))
+        .child(render_drive_column(app, false, cx))
         .child(
             div()
                 .flex()
@@ -1106,7 +1112,7 @@ pub fn render_fatsorter_workspace(
         .w_full()
         .bg(theme.bg_app)
         .overflow_hidden()
-        .child(render_drive_column(app, cx))
+        .child(render_drive_column(app, false, cx))
         .child(
             div()
                 .flex()

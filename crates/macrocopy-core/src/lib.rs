@@ -3,10 +3,14 @@
 //! Cross-platform, high-performance file copy, move, one-way sync, integrity verification,
 //! and built-in filesystem browsing engine.
 
+pub mod benchmark;
 pub mod browser;
+pub mod checksum;
 pub mod engine;
 pub mod fast_delete;
 pub mod fat_sorter;
+pub mod flash_test;
+pub mod flasher;
 pub mod formatter;
 pub mod job;
 pub mod planner;

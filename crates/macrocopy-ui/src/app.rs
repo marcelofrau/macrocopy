@@ -4,7 +4,8 @@ use crate::assets::{branding_img, icon_img};
 use crate::i18n::Tr;
 use crate::theme::Theme;
 use crate::views::{
-    jobs_sidebar, modals, queue_panel, source_picker_modal, tabs, tools_tab, transfer_stage,
+    jobs_sidebar, modals, power_tools, queue_panel, source_picker_modal, tabs, tools_tab,
+    transfer_stage,
 };
 use crate::widgets::about_demo::AboutDemoState;
 use crate::widgets::anim::{animate_pulse_glow, animate_view_enter};
@@ -13,13 +14,19 @@ use gpui::{
     Context, ExternalPaths, FocusHandle, FontWeight, KeyDownEvent, SharedString, Window,
     WindowControlArea, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
 };
+use macrocopy_core::benchmark::{BenchmarkMetrics, BenchmarkSize, run_drive_benchmark};
 use macrocopy_core::browser::{
     Bookmark, BrowserEntry, VolumeInfo, VolumeKind, list_bookmarks, list_directory,
     list_subdirectories, list_volumes,
 };
+use macrocopy_core::checksum::{
+    ChecksumKind, FileChecksumResult, export_manifest, hash_paths_parallel, verify_manifest_file,
+};
 use macrocopy_core::engine::{ConflictDecision, TransferEvent, TransferHandle, start_transfer};
 use macrocopy_core::fast_delete::fast_delete_paths;
 use macrocopy_core::fat_sorter::{FatSortOptions, sort_fat32_volume};
+use macrocopy_core::flash_test::{FlashTestReport, run_flash_capacity_test};
+use macrocopy_core::flasher::{FlashPhase, backup_volume_to_image, flash_image_to_volume};
 use macrocopy_core::formatter::{
     ClusterSize, FilesystemType, FormatOptions, format_volume, validate_format_target,
 };
@@ -32,12 +39,13 @@ use macrocopy_core::planner::{
 };
 use macrocopy_core::platform::{TaskbarState, execute_post_copy_action, update_taskbar_progress};
 use macrocopy_core::telemetry::{
-    SpeedHistory, TelemetrySnapshot, TransferPhase, TransferSummary, format_bytes,
+    SpeedHistory, TelemetrySnapshot, TransferPhase, TransferSummary, format_bytes, format_speed,
 };
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Top-level workspace selector (each power tool gets its own full-window workspace).
@@ -45,8 +53,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub enum AppSection {
     Transfer,
     FastDelete,
+    Checksums,
     Formatter,
     FatSorter,
+    ImageFlasher,
+    FlashTest,
+    Benchmark,
 }
 
 impl AppSection {
@@ -54,8 +66,12 @@ impl AppSection {
         match self {
             Self::Transfer => tr.section_transfer(),
             Self::FastDelete => tr.section_fast_delete(),
+            Self::Checksums => tr.section_checksums(),
             Self::Formatter => tr.section_formatter(),
             Self::FatSorter => tr.section_fatsorter(),
+            Self::ImageFlasher => tr.section_flasher(),
+            Self::FlashTest => tr.section_flash_test(),
+            Self::Benchmark => tr.section_benchmark(),
         }
     }
 
@@ -63,8 +79,12 @@ impl AppSection {
         match self {
             Self::Transfer => "copy",
             Self::FastDelete => "fast-delete",
+            Self::Checksums => "verify",
             Self::Formatter => "disk-format",
             Self::FatSorter => "fat-sorter",
+            Self::ImageFlasher => "disk-format",
+            Self::FlashTest => "done",
+            Self::Benchmark => "play",
         }
     }
 
@@ -72,10 +92,28 @@ impl AppSection {
         &[
             Self::Transfer,
             Self::FastDelete,
+            Self::Checksums,
             Self::Formatter,
             Self::FatSorter,
+            Self::ImageFlasher,
+            Self::FlashTest,
+            Self::Benchmark,
         ]
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourcePickerPurpose {
+    TransferQueue,
+    FastDelete,
+    Checksums,
+    FlasherImage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlasherMode {
+    WriteImage,
+    BackupDrive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,10 +320,10 @@ pub struct MacrocopyApp {
     pub new_folder_name: String,
     pub post_action_countdown: Option<(PostCopyAction, u8)>,
 
-    // Disk Tools dedicated workspace state (FastDelete, GUIFormat-style Formatter, FATSorter)
+    // Disk & Storage Power Tools state
     pub fast_delete_targets: Vec<PathBuf>,
     pub fast_delete_threads: Option<usize>,
-    pub source_picker_for_delete: bool,
+    pub source_picker_purpose: SourcePickerPurpose,
     pub tool_volume: Option<PathBuf>,
     pub format_fs: FilesystemType,
     pub format_cluster: ClusterSize,
@@ -294,7 +332,27 @@ pub struct MacrocopyApp {
     pub format_armed: bool,
     pub fast_delete_armed: bool,
     pub fatsort_opts: FatSortOptions,
+    // Image Flasher & Backup state
+    pub flasher_mode: FlasherMode,
+    pub flasher_image_path: Option<PathBuf>,
+    pub flasher_verify: bool,
+    pub flasher_compress_gzip: bool,
+    pub flasher_armed: bool,
+    // Fake Flash Capacity Tester state
+    pub flash_test_bytes: u64,
+    pub last_flash_test: Option<FlashTestReport>,
+    // Drive Benchmark state
+    pub benchmark_size: BenchmarkSize,
+    pub last_benchmark: Option<BenchmarkMetrics>,
+    // Checksum & Manifest Verifier state
+    pub checksum_kind: ChecksumKind,
+    pub checksum_results: Vec<FileChecksumResult>,
+    pub checksum_expected: String,
+    // Shared async tool progress, speed graph & cooperative cancel token
     pub tool_busy: bool,
+    pub tool_progress: f32,
+    pub tool_speed_history: SpeedHistory,
+    pub tool_cancel: Option<Arc<AtomicBool>>,
     pub tool_status: Option<String>,
 }
 
@@ -453,7 +511,7 @@ impl MacrocopyApp {
             post_action_countdown: None,
             fast_delete_targets: Vec::new(),
             fast_delete_threads: None,
-            source_picker_for_delete: false,
+            source_picker_purpose: SourcePickerPurpose::TransferQueue,
             tool_volume: default_tool_vol,
             format_fs: FilesystemType::Fat32,
             format_cluster: ClusterSize::Auto,
@@ -462,7 +520,22 @@ impl MacrocopyApp {
             format_armed: false,
             fast_delete_armed: false,
             fatsort_opts: FatSortOptions::default(),
+            flasher_mode: FlasherMode::WriteImage,
+            flasher_image_path: None,
+            flasher_verify: true,
+            flasher_compress_gzip: true,
+            flasher_armed: false,
+            flash_test_bytes: 64 * 1024 * 1024,
+            last_flash_test: None,
+            benchmark_size: BenchmarkSize::Quick64MiB,
+            last_benchmark: None,
+            checksum_kind: ChecksumKind::Blake3,
+            checksum_results: Vec::new(),
+            checksum_expected: String::new(),
             tool_busy: false,
+            tool_progress: 0.0,
+            tool_speed_history: SpeedHistory::new(80),
+            tool_cancel: None,
             tool_status: None,
         };
         app.push_log("Macrocopy ready.", LogLevel::Info);
@@ -1039,8 +1112,12 @@ impl MacrocopyApp {
                     i += 1;
                     self.active_section = match args[i].to_ascii_lowercase().as_str() {
                         "fastdelete" | "delete" => AppSection::FastDelete,
+                        "checksums" | "hash" => AppSection::Checksums,
                         "formatter" | "format" => AppSection::Formatter,
                         "fatsorter" | "sort" => AppSection::FatSorter,
+                        "flasher" | "flash" => AppSection::ImageFlasher,
+                        "flashtest" | "sdtest" => AppSection::FlashTest,
+                        "benchmark" | "bench" => AppSection::Benchmark,
                         _ => AppSection::Transfer,
                     };
                 }
@@ -1511,9 +1588,25 @@ impl MacrocopyApp {
     // --- Source Picker Popup ---
 
     pub fn open_source_picker(&mut self, cx: &mut Context<Self>) {
+        self.open_source_picker_with(SourcePickerPurpose::TransferQueue, cx);
+    }
+
+    pub fn open_source_picker_for_delete(&mut self, cx: &mut Context<Self>) {
+        self.open_source_picker_with(SourcePickerPurpose::FastDelete, cx);
+    }
+
+    pub fn open_source_picker_for_checksums(&mut self, cx: &mut Context<Self>) {
+        self.open_source_picker_with(SourcePickerPurpose::Checksums, cx);
+    }
+
+    pub fn open_source_picker_for_image(&mut self, cx: &mut Context<Self>) {
+        self.open_source_picker_with(SourcePickerPurpose::FlasherImage, cx);
+    }
+
+    fn open_source_picker_with(&mut self, purpose: SourcePickerPurpose, cx: &mut Context<Self>) {
         self.refresh_browser();
         self.modal_seq = self.modal_seq.wrapping_add(1);
-        self.source_picker_for_delete = false;
+        self.source_picker_purpose = purpose;
         self.show_source_picker = true;
         self.closing_source_picker = false;
         self.show_target_picker = false;
@@ -1525,19 +1618,483 @@ impl MacrocopyApp {
         cx.notify();
     }
 
-    pub fn open_source_picker_for_delete(&mut self, cx: &mut Context<Self>) {
-        self.refresh_browser();
-        self.modal_seq = self.modal_seq.wrapping_add(1);
-        self.source_picker_for_delete = true;
-        self.show_source_picker = true;
-        self.closing_source_picker = false;
-        self.show_target_picker = false;
-        self.closing_target_picker = false;
-        self.show_global_settings = false;
-        self.closing_global_settings = false;
-        self.show_about = false;
-        self.closing_about = false;
+    pub fn add_selected_for_checksums(&mut self, cx: &mut Context<Self>) {
+        let picks: Vec<PathBuf> = if self.browser_selected.is_empty() {
+            vec![self.browser_dir.clone()]
+        } else {
+            self.browser_selected.iter().cloned().collect()
+        };
+        self.browser_selected.clear();
+        self.run_checksums_on_paths(picks, cx);
+    }
+
+    pub fn pick_selected_image_for_flasher(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = self.browser_selected.iter().find(|p| p.is_file()).cloned() {
+            self.flasher_image_path = Some(p);
+            self.flasher_armed = false;
+        }
+        self.browser_selected.clear();
         cx.notify();
+    }
+
+    pub fn cancel_active_tool(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.tool_cancel {
+            cancel.store(true, Ordering::Relaxed);
+            self.tool_status = Some("Cancelling operation...".into());
+            cx.notify();
+        }
+    }
+
+    pub fn run_checksums_on_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if self.tool_busy || paths.is_empty() {
+            return;
+        }
+        // If a single checksum manifest file (.sha256 / .blake3 / .md5 / .sfv) is dropped, verify it!
+        if paths.len() == 1
+            && paths[0].is_file()
+            && let Some(ext) = paths[0].extension().and_then(|e| e.to_str())
+            && matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "sha256" | "blake3" | "md5" | "sfv"
+            )
+        {
+            let manifest = paths[0].clone();
+            self.tool_busy = true;
+            self.tool_status = Some(format!("Verifying manifest {}...", manifest.display()));
+            cx.notify();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(verify_manifest_file(&manifest));
+            });
+            cx.spawn(async move |this, cx| {
+                loop {
+                    smol::Timer::after(Duration::from_millis(50)).await;
+                    if let Ok(res) = rx.try_recv() {
+                        let _ = this.update(cx, |app, cx| {
+                            app.tool_busy = false;
+                            match res {
+                                Ok(sum) => {
+                                    let msg = format!(
+                                        "Manifest verified: {} matched, {} mismatched, {} missing.",
+                                        sum.matched, sum.mismatched, sum.missing
+                                    );
+                                    app.tool_status = Some(msg.clone());
+                                    app.status_banner = Some(msg.clone());
+                                    app.push_log(
+                                        msg,
+                                        if sum.mismatched > 0 || sum.missing > 0 {
+                                            LogLevel::Error
+                                        } else {
+                                            LogLevel::Success
+                                        },
+                                    );
+                                }
+                                Err(e) => {
+                                    app.tool_status = Some(format!("Manifest error: {e}"));
+                                }
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                }
+            })
+            .detach();
+            return;
+        }
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.tool_cancel = Some(cancel.clone());
+        self.tool_busy = true;
+        self.tool_status = Some(format!(
+            "Computing 5 hashes across {} target(s)...",
+            paths.len()
+        ));
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = hash_paths_parallel(&paths, &cancel);
+            let _ = tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(50)).await;
+                if let Ok(res) = rx.try_recv() {
+                    let _ = this.update(cx, |app, cx| {
+                        app.tool_busy = false;
+                        app.tool_cancel = None;
+                        let n = res.len();
+                        app.checksum_results.extend(res);
+                        let msg =
+                            format!("Hashed {n} file(s) (BLAKE3, SHA-256, xxHash3, MD5, CRC32).");
+                        app.tool_status = Some(msg.clone());
+                        app.status_banner = Some(msg);
+                        cx.notify();
+                    });
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn export_checksum_manifest(&mut self, cx: &mut Context<Self>) {
+        if self.checksum_results.is_empty() {
+            return;
+        }
+        let kind = self.checksum_kind;
+        let base_dir = self
+            .checksum_results
+            .first()
+            .and_then(|r| r.path.parent())
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| self.destination.clone());
+        let out_path = base_dir.join(format!("CHECKSUMS.{}", kind.extension()));
+        match export_manifest(&self.checksum_results, kind, &out_path) {
+            Ok(n) => {
+                let msg = format!(
+                    "Exported {n} {} hash(es) to {}",
+                    kind.label(),
+                    out_path.display()
+                );
+                self.tool_status = Some(msg.clone());
+                self.status_banner = Some(msg.clone());
+                self.push_log(msg, LogLevel::Success);
+            }
+            Err(e) => {
+                self.tool_status = Some(format!("Export failed: {e}"));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn run_image_flasher(&mut self, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        let Some(vol) = self.tool_volume.clone() else {
+            self.tool_status = Some("Select a non-system removable drive first.".into());
+            cx.notify();
+            return;
+        };
+
+        let mode = self.flasher_mode;
+        let verify = self.flasher_verify;
+        let compress_gz = self.flasher_compress_gzip;
+        let img_path = if mode == FlasherMode::WriteImage {
+            let Some(p) = self.flasher_image_path.clone() else {
+                self.tool_status = Some("Select an .img / .iso / .img.gz image file first.".into());
+                cx.notify();
+                return;
+            };
+            p
+        } else {
+            self.destination.join(if compress_gz {
+                "drive_backup.img.gz"
+            } else {
+                "drive_backup.img"
+            })
+        };
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.tool_cancel = Some(cancel.clone());
+        self.tool_busy = true;
+        self.flasher_armed = false;
+        self.tool_progress = 0.0;
+        self.tool_speed_history.clear();
+        self.tool_status = Some(if mode == FlasherMode::WriteImage {
+            format!("Flashing {} → {}...", img_path.display(), vol.display())
+        } else {
+            format!("Backing up {} → {}...", vol.display(), img_path.display())
+        });
+        cx.notify();
+
+        let (prog_tx, prog_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = if mode == FlasherMode::WriteImage {
+                flash_image_to_volume(&img_path, &vol, verify, &cancel, |p| {
+                    let _ = prog_tx.send(p);
+                })
+            } else {
+                backup_volume_to_image(&vol, &img_path, compress_gz, &cancel, |p| {
+                    let _ = prog_tx.send(p);
+                })
+            };
+            let _ = done_tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(60)).await;
+                let mut latest_prog = None;
+                while let Ok(p) = prog_rx.try_recv() {
+                    latest_prog = Some(p);
+                }
+                let finished = done_rx.try_recv().ok();
+                let keep_going = this
+                    .update(cx, |app, cx| {
+                        if let Some(p) = latest_prog {
+                            app.tool_speed_history.push_bps(p.speed_bps);
+                            if let Some(tot) = p.bytes_total
+                                && tot > 0
+                            {
+                                app.tool_progress = (p.bytes_done as f64 / tot as f64) as f32;
+                            }
+                            let phase_str = match p.phase {
+                                FlashPhase::Writing => "Flashing",
+                                FlashPhase::Verifying => "Verifying BLAKE3",
+                                FlashPhase::Reading => "Backing up",
+                            };
+                            app.tool_status = Some(format!(
+                                "{phase_str}: {} ({})",
+                                format_bytes(p.bytes_done),
+                                format_speed(p.speed_bps)
+                            ));
+                        }
+                        if let Some(res) = finished {
+                            app.tool_busy = false;
+                            app.tool_cancel = None;
+                            match res {
+                                Ok(rep) => {
+                                    app.tool_progress = 1.0;
+                                    let msg = format!(
+                                        "Complete: {} @ {} [BLAKE3 {}…{}]",
+                                        format_bytes(rep.bytes_processed),
+                                        format_speed(rep.avg_speed_bps),
+                                        &rep.blake3_hash[..rep.blake3_hash.len().min(12)],
+                                        if rep.verified { " • VERIFIED" } else { "" }
+                                    );
+                                    app.tool_status = Some(msg.clone());
+                                    app.status_banner = Some(msg.clone());
+                                    app.push_log(msg, LogLevel::Success);
+                                }
+                                Err(e) => {
+                                    let msg = format!("Image Flasher error: {e}");
+                                    app.tool_status = Some(msg.clone());
+                                    app.push_log(msg, LogLevel::Error);
+                                }
+                            }
+                            cx.notify();
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn run_flash_test(&mut self, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        let Some(vol) = self.tool_volume.clone() else {
+            self.tool_status = Some("Select a drive on the left first.".into());
+            cx.notify();
+            return;
+        };
+        let test_bytes = if self.flash_test_bytes == 0 {
+            self.volumes
+                .iter()
+                .find(|v| v.path == vol)
+                .and_then(|v| v.free_bytes)
+                .map(|f| f.saturating_sub(32 * 1024 * 1024).max(64 * 1024 * 1024))
+                .unwrap_or(512 * 1024 * 1024)
+        } else {
+            self.flash_test_bytes
+        };
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.tool_cancel = Some(cancel.clone());
+        self.tool_busy = true;
+        self.tool_progress = 0.0;
+        self.last_flash_test = None;
+        self.tool_speed_history.clear();
+        self.tool_status = Some(format!(
+            "Testing {} on {}...",
+            format_bytes(test_bytes),
+            vol.display()
+        ));
+        cx.notify();
+
+        let (prog_tx, prog_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = run_flash_capacity_test(&vol, test_bytes, &cancel, |p| {
+                let _ = prog_tx.send(p);
+            });
+            let _ = done_tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(60)).await;
+                let mut latest = None;
+                while let Ok(p) = prog_rx.try_recv() {
+                    latest = Some(p);
+                }
+                let finished = done_rx.try_recv().ok();
+                let keep = this
+                    .update(cx, |app, cx| {
+                        if let Some(p) = latest {
+                            if p.speed_bps > 0.0 {
+                                app.tool_speed_history.push_bps(p.speed_bps);
+                            }
+                            let frac = if p.bytes_target > 0 {
+                                (p.bytes_done as f64 / p.bytes_target as f64) as f32
+                            } else {
+                                0.0
+                            };
+                            app.tool_progress = match p.phase {
+                                macrocopy_core::flash_test::FlashTestPhase::Writing => frac * 0.5,
+                                macrocopy_core::flash_test::FlashTestPhase::Verifying => {
+                                    0.5 + frac * 0.5
+                                }
+                                macrocopy_core::flash_test::FlashTestPhase::Cleaning => 0.99,
+                            };
+                            app.tool_status = Some(format!(
+                                "{:?}: {} / {} ({})",
+                                p.phase,
+                                format_bytes(p.bytes_done),
+                                format_bytes(p.bytes_target),
+                                format_speed(p.speed_bps)
+                            ));
+                        }
+                        if let Some(res) = finished {
+                            app.tool_busy = false;
+                            app.tool_cancel = None;
+                            match res {
+                                Ok(rep) => {
+                                    app.tool_progress = 1.0;
+                                    let msg = if rep.is_genuine {
+                                        format!(
+                                            "GENUINE: {} verified with 0 errors (Write {} / Verify {})",
+                                            format_bytes(rep.bytes_valid),
+                                            format_speed(rep.write_avg_bps),
+                                            format_speed(rep.verify_avg_bps),
+                                        )
+                                    } else {
+                                        format!(
+                                            "FAKE CAPACITY DETECTED: {} corrupted (first error at {})",
+                                            format_bytes(rep.bytes_corrupted),
+                                            format_bytes(rep.first_corruption_offset.unwrap_or(0)),
+                                        )
+                                    };
+                                    app.last_flash_test = Some(rep);
+                                    app.tool_status = Some(msg.clone());
+                                    app.status_banner = Some(msg.clone());
+                                    app.push_log(msg, LogLevel::Info);
+                                }
+                                Err(e) => {
+                                    app.tool_status = Some(format!("Flash Test error: {e}"));
+                                }
+                            }
+                            cx.notify();
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn run_benchmark(&mut self, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        let Some(vol) = self.tool_volume.clone() else {
+            self.tool_status = Some("Select a drive on the left to benchmark.".into());
+            cx.notify();
+            return;
+        };
+        let bytes = self.benchmark_size.bytes();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.tool_cancel = Some(cancel.clone());
+        self.tool_busy = true;
+        self.tool_progress = 0.0;
+        self.tool_speed_history.clear();
+        self.tool_status = Some(format!("Benchmarking {}...", vol.display()));
+        cx.notify();
+
+        let (prog_tx, prog_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = run_drive_benchmark(&vol, bytes, &cancel, |p| {
+                let _ = prog_tx.send(p);
+            });
+            let _ = done_tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(60)).await;
+                let mut latest = None;
+                while let Ok(p) = prog_rx.try_recv() {
+                    latest = Some(p);
+                }
+                let finished = done_rx.try_recv().ok();
+                let keep = this
+                    .update(cx, |app, cx| {
+                        if let Some(p) = latest {
+                            app.tool_speed_history.push_bps(p.live_bps);
+                            app.tool_progress = p.overall_fraction;
+                            app.tool_status = Some(format!(
+                                "{}: {} ({:.0}%)",
+                                p.stage.label(),
+                                format_speed(p.live_bps),
+                                p.overall_fraction * 100.0
+                            ));
+                        }
+                        if let Some(res) = finished {
+                            app.tool_busy = false;
+                            app.tool_cancel = None;
+                            match res {
+                                Ok(m) => {
+                                    app.tool_progress = 1.0;
+                                    let msg = format!(
+                                        "Benchmark done in {:.1}s — SEQ1M Read {:.1} / Write {:.1} MB/s • RND4K {:.0}/{:.0} IOPS",
+                                        m.elapsed_secs,
+                                        m.seq1m_read_mbps,
+                                        m.seq1m_write_mbps,
+                                        m.rnd4k_read_iops,
+                                        m.rnd4k_write_iops,
+                                    );
+                                    app.last_benchmark = Some(m);
+                                    app.tool_status = Some(msg.clone());
+                                    app.status_banner = Some(msg.clone());
+                                    app.push_log(msg, LogLevel::Success);
+                                }
+                                Err(e) => {
+                                    app.tool_status = Some(format!("Benchmark error: {e}"));
+                                }
+                            }
+                            cx.notify();
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn add_selected_for_delete(&mut self, cx: &mut Context<Self>) {
@@ -3158,8 +3715,12 @@ impl Render for MacrocopyApp {
         let active_section_desc = match self.active_section {
             AppSection::Transfer => "Copy • Move • One-Way Sync • Hash Verify",
             AppSection::FastDelete => "Multi-Threaded Parallel Shredder",
+            AppSection::Checksums => "BLAKE3 • SHA-256 • xxHash3 • MD5 • CRC32 (SFV)",
             AppSection::Formatter => "GUIFormat FAT32 (>32 GB–2 TB) • exFAT • NTFS",
             AppSection::FatSorter => "Physical FAT32 Directory Table Sorter",
+            AppSection::ImageFlasher => "Raw .img / .iso / .img.gz Flasher & Drive Backup",
+            AppSection::FlashTest => "Counterfeit USB / MicroSD Capacity Tester",
+            AppSection::Benchmark => "SEQ1M • SEQ128K • RND4K Read/Write Speed Test",
         };
 
         let section_bar = div()
@@ -3177,17 +3738,17 @@ impl Render for MacrocopyApp {
                     .flex()
                     .items_end()
                     .h_full()
-                    .gap_1p5()
+                    .gap_1()
                     .pb_1()
                     .pt_1p5()
                     .children(AppSection::all().iter().enumerate().map(|(i, &sec)| {
                         let active = self.active_section == sec;
-                        let show_sep = i == 1;
+                        let show_sep = i == 3;
                         div()
                             .flex()
                             .items_center()
                             .h_full()
-                            .gap_1p5()
+                            .gap_1()
                             .when(show_sep, |el| {
                                 el.child(div().w(px(1.0)).h(px(44.0)).mx_1().bg(theme.border))
                             })
@@ -3198,9 +3759,9 @@ impl Render for MacrocopyApp {
                                     .flex_col()
                                     .items_center()
                                     .justify_center()
-                                    .min_w(px(108.0))
+                                    .min_w(px(94.0))
                                     .h_full()
-                                    .px_3()
+                                    .px_2p5()
                                     .gap_1()
                                     .rounded_md()
                                     .cursor_pointer()
@@ -3223,7 +3784,11 @@ impl Render for MacrocopyApp {
                                             this.section_seq = this.section_seq.wrapping_add(1);
                                             if matches!(
                                                 sec,
-                                                AppSection::Formatter | AppSection::FatSorter
+                                                AppSection::Formatter
+                                                    | AppSection::FatSorter
+                                                    | AppSection::ImageFlasher
+                                                    | AppSection::FlashTest
+                                                    | AppSection::Benchmark
                                             ) {
                                                 this.reload_volumes(cx);
                                             }
@@ -3371,8 +3936,14 @@ impl Render for MacrocopyApp {
                         )
                         .into_any_element(),
                     AppSection::FastDelete => tools_tab::render_fast_delete_workspace(self, cx),
+                    AppSection::Checksums => power_tools::render_checksums_workspace(self, cx),
                     AppSection::Formatter => tools_tab::render_formatter_workspace(self, cx),
                     AppSection::FatSorter => tools_tab::render_fatsorter_workspace(self, cx),
+                    AppSection::ImageFlasher => {
+                        power_tools::render_image_flasher_workspace(self, cx)
+                    }
+                    AppSection::FlashTest => power_tools::render_flash_test_workspace(self, cx),
+                    AppSection::Benchmark => power_tools::render_benchmark_workspace(self, cx),
                 }),
             "app-sec",
             self.section_seq,
@@ -3436,16 +4007,30 @@ impl Render for MacrocopyApp {
             .text_color(theme.text_primary)
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _window, cx| {
                 let dropped: Vec<PathBuf> = paths.paths().to_vec();
-                if this.active_section == AppSection::FastDelete {
-                    for p in dropped {
-                        if !this.fast_delete_targets.contains(&p) {
-                            this.fast_delete_targets.push(p);
+                match this.active_section {
+                    AppSection::FastDelete => {
+                        for p in dropped {
+                            if !this.fast_delete_targets.contains(&p) {
+                                this.fast_delete_targets.push(p);
+                            }
+                        }
+                        this.fast_delete_armed = false;
+                        cx.notify();
+                    }
+                    AppSection::Checksums => {
+                        this.run_checksums_on_paths(dropped, cx);
+                    }
+                    AppSection::ImageFlasher => {
+                        if let Some(first) = dropped.into_iter().find(|p| p.is_file()) {
+                            this.flasher_image_path = Some(first);
+                            this.flasher_mode = FlasherMode::WriteImage;
+                            this.flasher_armed = false;
+                            cx.notify();
                         }
                     }
-                    this.fast_delete_armed = false;
-                    cx.notify();
-                } else {
-                    this.add_paths_to_queue(dropped, cx);
+                    _ => {
+                        this.add_paths_to_queue(dropped, cx);
+                    }
                 }
             }))
             .child(top_bar)

@@ -2,7 +2,7 @@
 //! Features a lazy-expandable Folder TreeView on the left and a sortable multi-column
 //! file table (Name, Type, Size, Modified) on the right.
 
-use crate::app::{BrowserSortColumn, MacrocopyApp, TreeRowKind};
+use crate::app::{BrowserSortColumn, MacrocopyApp, SourcePickerPurpose, TreeRowKind};
 use crate::assets::{icon_img, papirus_file_icon};
 use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card};
 use crate::widgets::checkbox::render_checkbox;
@@ -676,31 +676,56 @@ pub fn render_source_picker_modal(
                                         .text_color(theme.bg_app)
                                         .hover(|s| s.opacity(0.92))
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            if this.source_picker_for_delete {
-                                                this.add_selected_for_delete(cx);
-                                            } else {
-                                                this.add_selected_from_browser(cx);
+                                            match this.source_picker_purpose {
+                                                SourcePickerPurpose::TransferQueue => {
+                                                    this.add_selected_from_browser(cx);
+                                                }
+                                                SourcePickerPurpose::FastDelete => {
+                                                    this.add_selected_for_delete(cx);
+                                                }
+                                                SourcePickerPurpose::Checksums => {
+                                                    this.add_selected_for_checksums(cx);
+                                                }
+                                                SourcePickerPurpose::FlasherImage => {
+                                                    this.pick_selected_image_for_flasher(cx);
+                                                }
                                             }
                                             this.close_source_picker(cx);
                                         }))
                                         .child(icon_img(
-                                            if app.source_picker_for_delete {
-                                                "fast-delete"
-                                            } else {
-                                                "add"
+                                            match app.source_picker_purpose {
+                                                SourcePickerPurpose::FastDelete => "fast-delete",
+                                                SourcePickerPurpose::Checksums => "verify",
+                                                SourcePickerPurpose::FlasherImage => "disk-format",
+                                                SourcePickerPurpose::TransferQueue => "add",
                                             },
                                             24.0,
                                         ))
-                                        .child(if app.source_picker_for_delete {
-                                            if selected_count > 0 {
-                                                format!("Add {selected_count} to FastDelete")
-                                            } else {
-                                                "Add Current Folder to FastDelete".to_string()
+                                        .child(match app.source_picker_purpose {
+                                            SourcePickerPurpose::FastDelete => {
+                                                if selected_count > 0 {
+                                                    format!("Add {selected_count} to FastDelete")
+                                                } else {
+                                                    "Add Current Folder to FastDelete".to_string()
+                                                }
                                             }
-                                        } else if selected_count > 0 {
-                                            format!("Add {selected_count} Selected to Queue")
-                                        } else {
-                                            "Add Current Folder to Queue".to_string()
+                                            SourcePickerPurpose::Checksums => {
+                                                if selected_count > 0 {
+                                                    format!("Hash {selected_count} Selected")
+                                                } else {
+                                                    "Hash Current Folder".to_string()
+                                                }
+                                            }
+                                            SourcePickerPurpose::FlasherImage => {
+                                                "Select Image File".to_string()
+                                            }
+                                            SourcePickerPurpose::TransferQueue => {
+                                                if selected_count > 0 {
+                                                    format!("Add {selected_count} Selected to Queue")
+                                                } else {
+                                                    "Add Current Folder to Queue".to_string()
+                                                }
+                                            }
                                         }),
                                 ),
                         ),

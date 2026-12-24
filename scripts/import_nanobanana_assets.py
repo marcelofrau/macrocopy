@@ -58,6 +58,13 @@ SHEET_2_ORDER = [
     "close",
 ]
 
+SHEET_3_ORDER = [
+    "image-flasher",
+    "flash-test",
+    "benchmark",
+    "checksums",
+]
+
 
 def progressive_resize(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
     """Halves dimensions iteratively with LANCZOS before the final resize to avoid aliasing/jaggies."""
@@ -181,6 +188,10 @@ def main():
     if (RAW_DIR / "icons-sheet-2.png").exists():
         slice_grid_sheet(RAW_DIR / "icons-sheet-2.png", SHEET_2_ORDER, cols=4, rows=4)
         processed.append("16 sheet-2 icons (32px + 64px)")
+
+    if (RAW_DIR / "icons-sheet-3.png").exists():
+        slice_grid_sheet(RAW_DIR / "icons-sheet-3.png", SHEET_3_ORDER, cols=2, rows=2)
+        processed.append("4 sheet-3 power-tool icons (32px + 64px)")
 
     # Preview contact sheet rendered from all 32 crisp 64px icons (8x4)
     all_icons = SHEET_1_ORDER + SHEET_2_ORDER

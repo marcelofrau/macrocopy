@@ -300,6 +300,38 @@ impl Tr {
         }
     }
 
+    pub fn section_checksums(self) -> &'static str {
+        match self.0 {
+            Language::English => "Checksums",
+            Language::Portuguese => "Checksums",
+            Language::Spanish => "Checksums",
+        }
+    }
+
+    pub fn section_flasher(self) -> &'static str {
+        match self.0 {
+            Language::English => "Image Flasher",
+            Language::Portuguese => "Gravar Imagem",
+            Language::Spanish => "Grabar Imagen",
+        }
+    }
+
+    pub fn section_flash_test(self) -> &'static str {
+        match self.0 {
+            Language::English => "Flash Tester",
+            Language::Portuguese => "Testar SD/USB",
+            Language::Spanish => "Probar SD/USB",
+        }
+    }
+
+    pub fn section_benchmark(self) -> &'static str {
+        match self.0 {
+            Language::English => "Benchmark",
+            Language::Portuguese => "Benchmark",
+            Language::Spanish => "Benchmark",
+        }
+    }
+
     pub fn reload(self) -> &'static str {
         match self.0 {
             Language::English => "Reload",
