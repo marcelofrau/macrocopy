@@ -10,14 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/marcelofrau/macrocopy/actions/workflows/ci.yml">
-    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/marcelofrau/macrocopy/ci.yml?branch=main&style=for-the-badge&label=CI" />
-  </a>
-  <a href="LICENSE">
-    <img alt="GPL-3.0 License" src="https://img.shields.io/badge/License-GPL--3.0-2dd4bf?style=for-the-badge" />
-  </a>
-  <img alt="Portable" src="https://img.shields.io/badge/Single%20Portable%20Binary-No%20Installer-34d399?style=for-the-badge" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%E2%80%A2%20Linux%20%E2%80%A2%20macOS-38bdf8?style=for-the-badge" />
+  <a href="https://github.com/marcelofrau/macrocopy/actions/workflows/ci.yml"><img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/marcelofrau/macrocopy/ci.yml?branch=main&style=flat-square&label=CI&labelColor=0e1d2a&logo=githubactions&logoColor=2dd4bf" /></a>
+  <a href="LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/License-GPL--3.0-0d9488?style=flat-square&labelColor=0e1d2a&logo=gnu&logoColor=2dd4bf" /></a>
+  <img alt="Built with Rust & GPUI" src="https://img.shields.io/badge/Rust%20%2B%20GPUI-Portable%20Binary-1e6091?style=flat-square&labelColor=0e1d2a&logo=rust&logoColor=f59e0b" />
+  <img alt="Platforms" src="https://img.shields.io/badge/OS-Windows%20%7C%20Linux%20%7C%20macOS-155e75?style=flat-square&labelColor=0e1d2a" />
 </p>
 
 ---
