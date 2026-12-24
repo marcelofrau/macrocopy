@@ -350,6 +350,7 @@ impl AppConfig {
         if hist.exists() {
             std::fs::remove_file(hist)?;
         }
+        crate::diagnostics::remove_diagnostic_files(config_path);
         Ok(())
     }
 }

@@ -1497,6 +1497,92 @@ pub fn render_global_settings_modal(
                                     .into_any_element(),
                             ))
                             .child(setting_row(
+                                "Diagnostics & Logs",
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .id("gs-open-log-btn")
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_3()
+                                            .py_1p5()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_card)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.text_primary)
+                                            .hover(|s| {
+                                                s.bg(theme.bg_hover).border_color(theme.accent_teal)
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.open_portable_log_file(cx);
+                                            }))
+                                            .child(icon_img("folder", 18.0))
+                                            .child("Open macrocopy.log"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("gs-report-bug-btn")
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_3()
+                                            .py_1p5()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_card)
+                                            .border_1()
+                                            .border_color(theme.accent_teal)
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.accent_teal)
+                                            .hover(|s| s.bg(theme.bg_hover))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.open_manual_diagnostic_report(cx);
+                                            }))
+                                            .child(icon_img("globe", 18.0))
+                                            .child("Report Bug on GitHub"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("gs-test-error-btn")
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_3()
+                                            .py_1p5()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_card)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme.accent_amber)
+                                            .hover(|s| {
+                                                s.bg(theme.bg_hover)
+                                                    .border_color(theme.accent_amber)
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.open_sample_error_preview(cx);
+                                            }))
+                                            .child(icon_img("error", 18.0))
+                                            .child("Preview Error Dialog"),
+                                    )
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
                                 "History & Reset",
                                 div()
                                     .flex()

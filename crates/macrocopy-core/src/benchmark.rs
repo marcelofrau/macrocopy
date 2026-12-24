@@ -1,43 +1,100 @@
 //! Pure-Rust Drive Speed Benchmark Engine (CrystalDiskMark-inspired).
 //!
-//! Measures Sequential (`SEQ1M`, `SEQ128K`) and Random (`RND4K`) Read & Write throughput (MB/s)
-//! and IOPS on any mounted drive or directory, streaming live speed telemetry and automatically
-//! removing its temporary test file on completion or cancellation.
+//! Measures real physical storage throughput — not OS RAM page-cache speeds:
+//! - Uses **Direct / Unbuffered I/O** (`FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH` on Windows)
+//!   with 4 KiB page-aligned buffers so reads and writes hit actual NAND / platters
+//! - Supports realistic stress footprints (`256 MiB`, `1 GiB`, `4 GiB`) to expose SLC cache exhaustion
+//! - Enforces a sustained stress duration (`~2.0s` minimum per stage on real runs) so even blazing
+//!   Gen4/Gen5 NVMe drives are genuinely loaded and stream smooth live throughput telemetry
+//! - Automatically resolves a writable directory on the target volume and cleans up on exit/cancel
 
 use crate::job::resolve_writable_dir_on_volume;
 use crate::{MacrocopyError, Result};
+use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+const SECTOR_ALIGN: usize = 4096;
+const REAL_MIN_STAGE_SECS: f64 = 2.0;
+const REAL_MAX_RND_SECS: f64 = 5.0;
+
+/// 4 KiB page-aligned heap buffer required for unbuffered / `FILE_FLAG_NO_BUFFERING` direct I/O.
+struct AlignedBuf {
+    ptr: *mut u8,
+    len: usize,
+    layout: Layout,
+}
+
+impl AlignedBuf {
+    fn new(len: usize) -> Self {
+        let aligned_len = len.div_ceil(SECTOR_ALIGN) * SECTOR_ALIGN;
+        let layout = Layout::from_size_align(aligned_len, SECTOR_ALIGN)
+            .expect("valid 4 KiB aligned buffer layout");
+        // SAFETY: `aligned_len >= 4096` and `SECTOR_ALIGN` is a power of two.
+        let ptr = unsafe { alloc_zeroed(layout) };
+        if ptr.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        Self {
+            ptr,
+            len: aligned_len,
+            layout,
+        }
+    }
+}
+
+impl Deref for AlignedBuf {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        // SAFETY: `ptr` is valid for `len` initialized bytes for the lifetime of `self`.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
+impl DerefMut for AlignedBuf {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        // SAFETY: exclusive `&mut self` guarantees unique access to `ptr[..len]`.
+        unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
+    }
+}
+
+impl Drop for AlignedBuf {
+    fn drop(&mut self) {
+        // SAFETY: `ptr` was allocated with `self.layout` in `AlignedBuf::new`.
+        unsafe { dealloc(self.ptr, self.layout) };
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BenchmarkSize {
-    Quick64MiB,
-    Standard256MiB,
-    Thorough512MiB,
+    Quick256MiB,
+    Standard1GiB,
+    Heavy4GiB,
 }
 
 impl BenchmarkSize {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Quick64MiB => "64 MiB (Quick)",
-            Self::Standard256MiB => "256 MiB (Standard)",
-            Self::Thorough512MiB => "512 MiB (Thorough)",
+            Self::Quick256MiB => "256 MiB (Quick)",
+            Self::Standard1GiB => "1 GiB (Standard)",
+            Self::Heavy4GiB => "4 GiB (Stress)",
         }
     }
 
     pub fn bytes(self) -> u64 {
         match self {
-            Self::Quick64MiB => 64 * 1024 * 1024,
-            Self::Standard256MiB => 256 * 1024 * 1024,
-            Self::Thorough512MiB => 512 * 1024 * 1024,
+            Self::Quick256MiB => 256 * 1024 * 1024,
+            Self::Standard1GiB => 1024 * 1024 * 1024,
+            Self::Heavy4GiB => 4 * 1024 * 1024 * 1024,
         }
     }
 
     pub fn all() -> &'static [Self] {
-        &[Self::Quick64MiB, Self::Standard256MiB, Self::Thorough512MiB]
+        &[Self::Quick256MiB, Self::Standard1GiB, Self::Heavy4GiB]
     }
 }
 
@@ -82,10 +139,41 @@ pub struct BenchmarkMetrics {
     pub rnd4k_write_iops: f64,
     pub rnd4k_read_mbps: f64,
     pub rnd4k_read_iops: f64,
+    pub direct_io: bool,
     pub elapsed_secs: f64,
 }
 
-/// Runs a 6-stage CrystalDiskMark-style benchmark inside `target_dir` and cleans up automatically.
+/// Opens the benchmark file using unbuffered Direct I/O when supported by the OS/filesystem,
+/// falling back cleanly to standard buffered I/O if rejected (e.g. some virtual/network mounts).
+fn open_benchmark_file(path: &Path) -> Result<(File, bool)> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+        const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+        if let Ok(f) = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(true)
+            .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH)
+            .open(path)
+        {
+            return Ok((f, true));
+        }
+    }
+
+    let f = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(true)
+        .open(path)?;
+    Ok((f, false))
+}
+
+/// Runs a 6-stage CrystalDiskMark-style direct-I/O sustained benchmark inside `target_dir`
+/// and automatically removes its temporary test file on completion or cancellation.
 pub fn run_drive_benchmark<F>(
     target_dir: &Path,
     test_bytes: u64,
@@ -127,32 +215,37 @@ fn run_stages<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    let mut metrics = BenchmarkMetrics::default();
+    let (mut file, direct_io) = open_benchmark_file(bench_file)?;
+    let mut metrics = BenchmarkMetrics {
+        direct_io,
+        ..Default::default()
+    };
 
-    // Keep a single read+write handle open across all 6 stages so AV scanners cannot
-    // transiently lock the temp file between close/reopen on Windows.
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(true)
-        .open(bench_file)?;
+    // Enforce sustained stress duration on real workloads (>= 32 MiB); keep small unit tests instant.
+    let min_stage_secs = if total_bytes >= 32 * 1024 * 1024 {
+        REAL_MIN_STAGE_SECS
+    } else {
+        0.0
+    };
 
-    // Pre-fill pseudorandom buffer so storage controllers cannot compress zeros
-    let mut buf_1m = vec![0u8; 1024 * 1024];
+    // 4 KiB-aligned incompressible pseudorandom buffers (defeats SSD hardware zero-compression)
+    let mut write_buf = AlignedBuf::new(1024 * 1024);
+    let mut read_buf = AlignedBuf::new(1024 * 1024);
     let mut seed = 0x1234_5678_9ABC_DEF0u64;
-    for chunk in buf_1m.as_chunks_mut::<8>().0 {
+    for chunk in write_buf.as_chunks_mut::<8>().0 {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         chunk.copy_from_slice(&seed.to_le_bytes());
     }
 
-    // 1. SEQ1M Write
+    // 1. SEQ1M Write (sustained full pass + looping if drive completes < min_stage_secs)
     metrics.seq1m_write_mbps = bench_seq_write(
         &mut file,
         total_bytes,
-        &buf_1m,
+        &write_buf,
+        min_stage_secs,
+        direct_io,
         BenchmarkStage::Seq1MWrite,
         0,
         cancel,
@@ -163,7 +256,8 @@ where
     metrics.seq1m_read_mbps = bench_seq_read(
         &mut file,
         total_bytes,
-        1024 * 1024,
+        &mut read_buf,
+        min_stage_secs,
         BenchmarkStage::Seq1MRead,
         1,
         cancel,
@@ -174,7 +268,9 @@ where
     metrics.seq128k_write_mbps = bench_seq_write(
         &mut file,
         total_bytes,
-        &buf_1m[..128 * 1024],
+        &write_buf[..128 * 1024],
+        min_stage_secs,
+        direct_io,
         BenchmarkStage::Seq128KWrite,
         2,
         cancel,
@@ -185,21 +281,23 @@ where
     metrics.seq128k_read_mbps = bench_seq_read(
         &mut file,
         total_bytes,
-        128 * 1024,
+        &mut read_buf[..128 * 1024],
+        min_stage_secs,
         BenchmarkStage::Seq128KRead,
         3,
         cancel,
         on_progress,
     )?;
 
-    // 5. RND4K Write (capped at 4096 random I/Os so even HDDs finish swiftly)
-    let rnd_ops = ((total_bytes / 4096) as usize).clamp(512, 4096);
+    // 5. RND4K Write (sustained random 4 KiB I/Os across the full test file span)
     let (w_mbps, w_iops) = bench_rnd4k(
         &mut file,
         total_bytes,
-        rnd_ops,
         true,
-        &buf_1m[..4096],
+        &write_buf[..4096],
+        &mut read_buf[..4096],
+        min_stage_secs,
+        direct_io,
         BenchmarkStage::Rnd4KWrite,
         4,
         cancel,
@@ -212,9 +310,11 @@ where
     let (r_mbps, r_iops) = bench_rnd4k(
         &mut file,
         total_bytes,
-        rnd_ops,
         false,
-        &buf_1m[..4096],
+        &write_buf[..4096],
+        &mut read_buf[..4096],
+        min_stage_secs,
+        direct_io,
         BenchmarkStage::Rnd4KRead,
         5,
         cancel,
@@ -226,10 +326,13 @@ where
     Ok(metrics)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn bench_seq_write<F>(
     f: &mut File,
-    total_bytes: u64,
+    file_bytes: u64,
     block: &[u8],
+    min_secs: f64,
+    direct_io: bool,
     stage: BenchmarkStage,
     stage_idx: usize,
     cancel: &AtomicBool,
@@ -238,33 +341,66 @@ fn bench_seq_write<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    f.seek(SeekFrom::Start(0))?;
     let start = Instant::now();
     let mut last_emit = Instant::now();
-    let mut done = 0u64;
+    let mut window_bytes = 0u64;
+    let mut window_start = Instant::now();
+    let mut total_done = 0u64;
+    let mut passes = 0u32;
 
-    while done < total_bytes {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(MacrocopyError::Cancelled);
+    loop {
+        f.seek(SeekFrom::Start(0))?;
+        let mut pass_done = 0u64;
+        while pass_done < file_bytes {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(MacrocopyError::Cancelled);
+            }
+            let n = (file_bytes - pass_done).min(block.len() as u64) as usize;
+            f.write_all(&block[..n])?;
+            pass_done += n as u64;
+            total_done += n as u64;
+            window_bytes += n as u64;
+
+            if last_emit.elapsed().as_millis() >= 45 {
+                let win_el = window_start.elapsed().as_secs_f64().max(0.0005);
+                let live_bps = window_bytes as f64 / win_el;
+                let total_el = start.elapsed().as_secs_f64();
+                let frac = if min_secs > 0.0 && passes >= 1 {
+                    (total_el / min_secs).min(0.99) as f32
+                } else {
+                    let bytes_frac = pass_done as f32 / file_bytes as f32;
+                    let time_frac = if min_secs > 0.0 {
+                        (total_el / min_secs).min(1.0) as f32
+                    } else {
+                        bytes_frac
+                    };
+                    bytes_frac.min(time_frac)
+                };
+                on_progress(BenchmarkProgress {
+                    stage,
+                    stage_fraction: frac,
+                    overall_fraction: (stage_idx as f32 + frac) / 6.0,
+                    live_bps,
+                });
+                last_emit = Instant::now();
+                if win_el >= 0.25 {
+                    window_bytes = 0;
+                    window_start = Instant::now();
+                }
+            }
         }
-        let n = (total_bytes - done).min(block.len() as u64) as usize;
-        f.write_all(&block[..n])?;
-        done += n as u64;
-        if last_emit.elapsed().as_millis() >= 55 {
-            let el = start.elapsed().as_secs_f64().max(0.0005);
-            let frac = done as f32 / total_bytes as f32;
-            on_progress(BenchmarkProgress {
-                stage,
-                stage_fraction: frac,
-                overall_fraction: (stage_idx as f32 + frac) / 6.0,
-                live_bps: done as f64 / el,
-            });
-            last_emit = Instant::now();
+        passes += 1;
+        // Stop once at least 1 full pass AND `min_secs` have completed (or cap at 8 passes)
+        if start.elapsed().as_secs_f64() >= min_secs || passes >= 8 {
+            break;
         }
     }
-    f.sync_all()?;
+
+    if !direct_io {
+        f.sync_all()?;
+    }
     let elapsed = start.elapsed().as_secs_f64().max(0.0005);
-    let bps = done as f64 / elapsed;
+    let bps = total_done as f64 / elapsed;
     on_progress(BenchmarkProgress {
         stage,
         stage_fraction: 1.0,
@@ -274,10 +410,12 @@ where
     Ok(bps / (1024.0 * 1024.0))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn bench_seq_read<F>(
     f: &mut File,
-    total_bytes: u64,
-    block_size: usize,
+    file_bytes: u64,
+    buf: &mut [u8],
+    min_secs: f64,
     stage: BenchmarkStage,
     stage_idx: usize,
     cancel: &AtomicBool,
@@ -286,35 +424,65 @@ fn bench_seq_read<F>(
 where
     F: FnMut(BenchmarkProgress),
 {
-    f.seek(SeekFrom::Start(0))?;
-    let mut buf = vec![0u8; block_size];
     let start = Instant::now();
     let mut last_emit = Instant::now();
-    let mut done = 0u64;
+    let mut window_bytes = 0u64;
+    let mut window_start = Instant::now();
+    let mut total_done = 0u64;
+    let mut passes = 0u32;
 
-    while done < total_bytes {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(MacrocopyError::Cancelled);
+    loop {
+        f.seek(SeekFrom::Start(0))?;
+        let mut pass_done = 0u64;
+        while pass_done < file_bytes {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(MacrocopyError::Cancelled);
+            }
+            let want = (file_bytes - pass_done).min(buf.len() as u64) as usize;
+            let n = f.read(&mut buf[..want])?;
+            if n == 0 {
+                break;
+            }
+            pass_done += n as u64;
+            total_done += n as u64;
+            window_bytes += n as u64;
+
+            if last_emit.elapsed().as_millis() >= 45 {
+                let win_el = window_start.elapsed().as_secs_f64().max(0.0005);
+                let live_bps = window_bytes as f64 / win_el;
+                let total_el = start.elapsed().as_secs_f64();
+                let frac = if min_secs > 0.0 && passes >= 1 {
+                    (total_el / min_secs).min(0.99) as f32
+                } else {
+                    let bytes_frac = (pass_done as f32 / file_bytes as f32).min(1.0);
+                    let time_frac = if min_secs > 0.0 {
+                        (total_el / min_secs).min(1.0) as f32
+                    } else {
+                        bytes_frac
+                    };
+                    bytes_frac.min(time_frac)
+                };
+                on_progress(BenchmarkProgress {
+                    stage,
+                    stage_fraction: frac,
+                    overall_fraction: (stage_idx as f32 + frac) / 6.0,
+                    live_bps,
+                });
+                last_emit = Instant::now();
+                if win_el >= 0.25 {
+                    window_bytes = 0;
+                    window_start = Instant::now();
+                }
+            }
         }
-        let n = f.read(&mut buf)?;
-        if n == 0 {
+        passes += 1;
+        if start.elapsed().as_secs_f64() >= min_secs || passes >= 8 {
             break;
         }
-        done += n as u64;
-        if last_emit.elapsed().as_millis() >= 55 {
-            let el = start.elapsed().as_secs_f64().max(0.0005);
-            let frac = (done as f32 / total_bytes as f32).min(1.0);
-            on_progress(BenchmarkProgress {
-                stage,
-                stage_fraction: frac,
-                overall_fraction: (stage_idx as f32 + frac) / 6.0,
-                live_bps: done as f64 / el,
-            });
-            last_emit = Instant::now();
-        }
     }
+
     let elapsed = start.elapsed().as_secs_f64().max(0.0005);
-    let bps = done as f64 / elapsed;
+    let bps = total_done as f64 / elapsed;
     on_progress(BenchmarkProgress {
         stage,
         stage_fraction: 1.0,
@@ -328,9 +496,11 @@ where
 fn bench_rnd4k<F>(
     f: &mut File,
     total_bytes: u64,
-    ops: usize,
     is_write: bool,
     write_buf: &[u8],
+    read_buf: &mut [u8],
+    min_secs: f64,
+    direct_io: bool,
     stage: BenchmarkStage,
     stage_idx: usize,
     cancel: &AtomicBool,
@@ -340,12 +510,16 @@ where
     F: FnMut(BenchmarkProgress),
 {
     let total_pages = (total_bytes / 4096).max(1);
-    let mut read_buf = [0u8; 4096];
+    let min_ops: usize = if min_secs > 0.0 { 1024 } else { 512 };
+    let max_ops: usize = if min_secs > 0.0 { 120_000 } else { 512 };
     let mut rng = 0xBEEF_CAFE_7711_4209u64;
     let start = Instant::now();
     let mut last_emit = Instant::now();
+    let mut window_ops = 0usize;
+    let mut window_start = Instant::now();
+    let mut ops_done = 0usize;
 
-    for i in 0..ops {
+    while ops_done < max_ops {
         if cancel.load(Ordering::Relaxed) {
             return Err(MacrocopyError::Cancelled);
         }
@@ -357,28 +531,46 @@ where
         if is_write {
             f.write_all(write_buf)?;
         } else {
-            f.read_exact(&mut read_buf)?;
+            f.read_exact(read_buf)?;
         }
-        if last_emit.elapsed().as_millis() >= 55 {
-            let el = start.elapsed().as_secs_f64().max(0.0005);
-            let bytes = ((i + 1) * 4096) as f64;
-            let frac = (i + 1) as f32 / ops as f32;
+        ops_done += 1;
+        window_ops += 1;
+
+        let total_el = start.elapsed().as_secs_f64();
+        if last_emit.elapsed().as_millis() >= 45 {
+            let win_el = window_start.elapsed().as_secs_f64().max(0.0005);
+            let live_bps = (window_ops * 4096) as f64 / win_el;
+            let frac = if min_secs > 0.0 {
+                (total_el / min_secs).min(0.99) as f32
+            } else {
+                ops_done as f32 / min_ops as f32
+            };
             on_progress(BenchmarkProgress {
                 stage,
                 stage_fraction: frac,
                 overall_fraction: (stage_idx as f32 + frac) / 6.0,
-                live_bps: bytes / el,
+                live_bps,
             });
             last_emit = Instant::now();
+            if win_el >= 0.25 {
+                window_ops = 0;
+                window_start = Instant::now();
+            }
+        }
+
+        // Stop cleanly once we hit both minimum ops and sustained duration, OR max time cap for slow HDDs
+        if (ops_done >= min_ops && total_el >= min_secs) || total_el >= REAL_MAX_RND_SECS {
+            break;
         }
     }
-    if is_write {
+
+    if is_write && !direct_io {
         f.sync_all()?;
     }
     let elapsed = start.elapsed().as_secs_f64().max(0.0005);
-    let total_io_bytes = (ops * 4096) as f64;
+    let total_io_bytes = (ops_done * 4096) as f64;
     let bps = total_io_bytes / elapsed;
-    let iops = ops as f64 / elapsed;
+    let iops = ops_done as f64 / elapsed;
     on_progress(BenchmarkProgress {
         stage,
         stage_fraction: 1.0,
@@ -404,6 +596,8 @@ mod tests {
         assert!(metrics.seq128k_read_mbps > 0.0);
         assert!(metrics.rnd4k_write_iops > 0.0);
         assert!(metrics.rnd4k_read_iops > 0.0);
+        #[cfg(target_os = "windows")]
+        assert!(metrics.direct_io);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 

@@ -1,3 +1,4 @@
+pub mod error_modal;
 pub mod jobs_sidebar;
 pub mod modals;
 pub mod power_tools;

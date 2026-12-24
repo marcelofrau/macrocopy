@@ -259,28 +259,97 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_muted)
-                .child(format!("Session Log ({log_count})"))
+                .child(format!("Session Log ({log_count}) • macrocopy.log"))
                 .child(
                     div()
-                        .id("clear-log-btn")
                         .flex()
                         .items_center()
                         .gap_1p5()
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .bg(theme.bg_card)
-                        .border_1()
-                        .border_color(theme.border)
-                        .text_color(theme.text_secondary)
-                        .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.activity_log.clear();
-                            cx.notify();
-                        }))
-                        .child(icon_img("clear", 20.0))
-                        .child("Clear Log"),
+                        .child(
+                            div()
+                                .id("open-log-file-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_color(theme.text_secondary)
+                                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_portable_log_file(cx);
+                                }))
+                                .child(icon_img("folder", 16.0))
+                                .child("Open Log"),
+                        )
+                        .child(
+                            div()
+                                .id("copy-log-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_color(theme.text_secondary)
+                                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.copy_session_log(cx);
+                                }))
+                                .child(icon_img("copy", 16.0))
+                                .child("Copy"),
+                        )
+                        .child(
+                            div()
+                                .id("log-report-issue-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.accent_teal)
+                                .text_color(theme.accent_teal)
+                                .hover(|s| s.bg(theme.bg_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_manual_diagnostic_report(cx);
+                                }))
+                                .child(icon_img("globe", 16.0))
+                                .child("Report Bug"),
+                        )
+                        .child(
+                            div()
+                                .id("clear-log-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_color(theme.text_secondary)
+                                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.activity_log.clear();
+                                    cx.notify();
+                                }))
+                                .child(icon_img("clear", 16.0))
+                                .child("Clear"),
+                        ),
                 ),
         )
         .child(div().flex_1().min_h_0().w_full().child(log_list))

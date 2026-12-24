@@ -149,6 +149,7 @@ SHOTS = [
     ("tool-benchmark.png", ["--demo", "--theme", "lumon", "--section", "benchmark"], 1.4),
     ("tool-checksums.png", ["--demo", "--theme", "lumon", "--section", "checksums"], 1.4),
     ("modal-source-picker.png", ["--demo", "--theme", "lumon", "--modal", "source"], 1.5),
+    ("modal-error-report.png", ["--demo", "--theme", "lumon", "--modal", "error"], 1.5),
     ("modal-about-zsnes.png", ["--demo", "--theme", "lumon", "--modal", "about"], 1.8),
 ]
 

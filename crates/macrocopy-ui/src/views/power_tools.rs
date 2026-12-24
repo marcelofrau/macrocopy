@@ -1400,7 +1400,7 @@ pub fn render_benchmark_workspace(
                                             div()
                                                 .text_xs()
                                                 .text_color(theme.text_muted)
-                                                .child("Measures Sequential (SEQ1M, SEQ128K) and Random 4K (RND4K + IOPS) read/write performance."),
+                                                .child("Direct Unbuffered I/O (bypasses OS RAM cache) • Sustained 2s/stage SEQ1M, SEQ128K & RND4K + IOPS."),
                                         ),
                                 ),
                         )
@@ -1516,9 +1516,22 @@ pub fn render_benchmark_workspace(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap_6()
+                                .gap_4()
                                 .text_xs()
                                 .font_weight(FontWeight::BOLD)
+                                .when(metrics.direct_io, |el| {
+                                    el.child(
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(theme.accent_teal_soft)
+                                            .border_1()
+                                            .border_color(theme.border_accent)
+                                            .text_color(theme.accent_teal)
+                                            .child("DIRECT I/O • NO CACHE"),
+                                    )
+                                })
                                 .child(div().text_color(theme.accent_teal).child("READ"))
                                 .child(div().text_color(theme.accent_blue).child("WRITE")),
                         ),

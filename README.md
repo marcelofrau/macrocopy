@@ -46,6 +46,7 @@ Drop it onto any folder or USB drive, run it, and stay in complete control of ev
 | **On-the-Fly Integrity Verification** | Stream-verify every file with **BLAKE3**, **xxHash3**, or **SHA-256** and retry failed items individually or in batch. |
 | **Self-Contained File & Folder Explorer** | Zero OS-native file dialogs — browse drives with crisp **Papirus Yellow** SVG icons, expandable TreeView, sortable columns (**Name, Type, Size, Modified**), inline folder creation, drag & drop, and automatic hot-plug USB/HDD detection + manual **Reload**. |
 | **Built-In Storage & Checksum Power Tools** | 7 native pure-Rust utilities built right in with zero external dependencies: **FastDelete** (multi-threaded shredder), **Checksum & Manifest Verifier** (single-pass BLAKE3/SHA-256/xxHash3/MD5/CRC32 + `.sha256`/`.blake3`/`.sfv` export), **GUIFormat FAT32 Formatter** (> 32 GB up to 2 TB + exFAT/NTFS), physical **FATSorter**, **Raw Image Flasher & Drive Backup** (`.img`/`.iso`/`.img.gz` + BLAKE3 read-back verify), **Fake Flash / SD Capacity Tester** (H2testw-style), and **Drive Speed Benchmark** (SEQ1M/SEQ128K/RND4K + IOPS). |
+| **Built-In Diagnostics & Crash Reporting** | Rotating portable `macrocopy.log`, automatic Rust panic crash-hook recovery, privacy username redaction, and an internal Error Reporter dialog that opens a pre-filled **GitHub Issue** with environment info, backtrace, and diagnostic logs in one click. |
 | **Multi-Language & One-Click Reset** | Live switching between **English**, **Português**, and **Español**, portable `macrocopy.toml` settings, and a safe two-step **Reset Application** inside Global Settings. |
 
 ---
@@ -96,7 +97,7 @@ Every power tool gets its own dedicated full-window workspace right from the top
     <td align="center" width="50%">
       <img src="assets/screenshots/tool-benchmark.png" alt="Macrocopy Drive Speed Benchmark" width="100%" />
       <br/><strong>Drive Speed Benchmark (CrystalDiskMark-inspired)</strong><br/>
-      <sub>Measures Sequential (<code>SEQ1M</code>, <code>SEQ128K</code>) and Random 4K (<code>RND4K</code> + IOPS) read/write throughput with live GPU telemetry.</sub>
+      <sub>Unbuffered <strong>Direct I/O</strong> (bypasses OS RAM cache) with sustained stress passes (<code>256 MiB</code> / <code>1 GiB</code> / <code>4 GiB</code>) measuring <code>SEQ1M</code>, <code>SEQ128K</code>, and <code>RND4K</code> + IOPS.</sub>
     </td>
     <td align="center" width="50%">
       <img src="assets/screenshots/tool-checksums.png" alt="Macrocopy Checksum & Manifest Verifier" width="100%" />
@@ -127,7 +128,7 @@ Every power tool gets its own dedicated full-window workspace right from the top
 
 ---
 
-## Self-Contained Explorer & Retro About
+## Self-Contained Explorer, Diagnostics & Retro About
 
 <table>
   <tr>
@@ -137,7 +138,14 @@ Every power tool gets its own dedicated full-window workspace right from the top
       <sub>Identical experience across Windows, Linux, and macOS with Papirus Yellow icons, sortable columns, and crisp GPU vector checkmarks.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/modal-about-zsnes.png" alt="Macrocopy About — Interactive ZSNES Water Ripple & Marquee" width="100%" />
+      <img src="assets/screenshots/modal-error-report.png" alt="Macrocopy Internal Error & GitHub Issue Reporter" width="100%" />
+      <br/><strong>Internal Error, Crash Recovery &amp; GitHub Reporter</strong><br/>
+      <sub>Captures errors &amp; panics to portable <code>macrocopy.log</code>, automatically redacts OS usernames, and opens a pre-filled GitHub Issue with one click.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="assets/screenshots/modal-about-zsnes.png" alt="Macrocopy About — Interactive ZSNES Water Ripple & Marquee" width="76%" />
       <br/><strong>Interactive Retro About Screen</strong><br/>
       <sub>Real-time 2D ZSNES water ripple physics (move or click to splash!), ZSNES Snow, Lumon MDR phosphor mode, and classic demoscene marquee scroller.</sub>
     </td>

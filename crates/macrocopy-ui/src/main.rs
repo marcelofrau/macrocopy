@@ -15,6 +15,11 @@ use gpui::{
 use gpui_platform::application;
 
 fn main() {
+    // Initialize portable rotating logger (`macrocopy.log`) & global panic crash hook
+    // BEFORE launching the GPU window so even early startup panics are captured & recoverable.
+    let cfg_path = macrocopy_core::job::AppConfig::resolve_config_path();
+    macrocopy_core::diagnostics::init_diagnostics(&cfg_path);
+
     application()
         .with_assets(EmbeddedAssets)
         .run(|cx: &mut App| {

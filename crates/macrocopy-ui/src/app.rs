@@ -4,8 +4,8 @@ use crate::assets::{branding_img, icon_img};
 use crate::i18n::Tr;
 use crate::theme::Theme;
 use crate::views::{
-    jobs_sidebar, modals, power_tools, queue_panel, source_picker_modal, tabs, tools_tab,
-    transfer_stage,
+    error_modal, jobs_sidebar, modals, power_tools, queue_panel, source_picker_modal, tabs,
+    tools_tab, transfer_stage,
 };
 use crate::widgets::about_demo::AboutDemoState;
 use crate::widgets::anim::{animate_pulse_glow, animate_view_enter};
@@ -21,6 +21,11 @@ use macrocopy_core::browser::{
 };
 use macrocopy_core::checksum::{
     ChecksumKind, FileChecksumResult, export_manifest, hash_paths_parallel, verify_manifest_file,
+};
+use macrocopy_core::diagnostics::{
+    DiagnosticReport, DiagnosticReportKind, DiagnosticSeverity, SystemInfo,
+    export_diagnostic_bundle, log_event, open_path_in_os, open_url_in_browser, recent_log_lines,
+    resolve_log_path, take_pending_crash_report,
 };
 use macrocopy_core::engine::{ConflictDecision, TransferEvent, TransferHandle, start_transfer};
 use macrocopy_core::fast_delete::fast_delete_paths;
@@ -114,6 +119,13 @@ pub enum SourcePickerPurpose {
 pub enum FlasherMode {
     WriteImage,
     BackupDrive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorModalTab {
+    Logs,
+    Backtrace,
+    Markdown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,6 +366,15 @@ pub struct MacrocopyApp {
     pub tool_speed_history: SpeedHistory,
     pub tool_cancel: Option<Arc<AtomicBool>>,
     pub tool_status: Option<String>,
+
+    // Internal Error, Crash Recovery & GitHub Issue Reporter state
+    pub active_error_report: Option<DiagnosticReport>,
+    pub last_error_report: Option<DiagnosticReport>,
+    pub closing_error_report: bool,
+    pub error_modal_tab: ErrorModalTab,
+    pub error_redact_paths: bool,
+    pub error_modal_feedback: Option<String>,
+    pub session_error_count: usize,
 }
 
 fn current_time_hhmm() -> String {
@@ -527,7 +548,7 @@ impl MacrocopyApp {
             flasher_armed: false,
             flash_test_bytes: 64 * 1024 * 1024,
             last_flash_test: None,
-            benchmark_size: BenchmarkSize::Quick64MiB,
+            benchmark_size: BenchmarkSize::Standard1GiB,
             last_benchmark: None,
             checksum_kind: ChecksumKind::Blake3,
             checksum_results: Vec::new(),
@@ -537,10 +558,32 @@ impl MacrocopyApp {
             tool_speed_history: SpeedHistory::new(80),
             tool_cancel: None,
             tool_status: None,
+            active_error_report: None,
+            last_error_report: None,
+            closing_error_report: false,
+            error_modal_tab: ErrorModalTab::Logs,
+            error_redact_paths: true,
+            error_modal_feedback: None,
+            session_error_count: 0,
         };
         app.push_log("Macrocopy ready.", LogLevel::Info);
         app.refresh_browser();
         app.apply_cli_overrides(cx);
+
+        // If the previous session panicked, surface the persisted crash report immediately!
+        if !app.demo_mode
+            && let Some(crash) = take_pending_crash_report(&app.config_path)
+        {
+            app.session_error_count += 1;
+            app.error_modal_tab = if crash.backtrace.is_some() {
+                ErrorModalTab::Backtrace
+            } else {
+                ErrorModalTab::Logs
+            };
+            app.last_error_report = Some(crash.clone());
+            app.active_error_report = Some(crash);
+            app.modal_seq = app.modal_seq.wrapping_add(1);
+        }
 
         // Background hot-plug volume watcher: auto-detects newly inserted or removed USB/external drives
         cx.spawn(async move |this, cx| {
@@ -673,6 +716,7 @@ impl MacrocopyApp {
             || self.show_target_picker
             || self.pending_conflict.is_some()
             || self.pending_parallel_prompt.is_some()
+            || self.active_error_report.is_some()
     }
 
     pub fn toggle_about(&mut self, cx: &mut Context<Self>) {
@@ -1061,21 +1105,278 @@ impl MacrocopyApp {
     }
 
     pub fn push_log(&mut self, msg: impl Into<String>, level: LogLevel) {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() % 86400)
-            .unwrap_or(0);
-        let h = secs / 3600;
-        let m = (secs % 3600) / 60;
-        let s = secs % 60;
+        self.push_component_log("App", msg, level);
+    }
+
+    pub fn push_component_log(
+        &mut self,
+        component: &'static str,
+        msg: impl Into<String>,
+        level: LogLevel,
+    ) {
+        let message = msg.into();
+        let diag_sev = match level {
+            LogLevel::Info => DiagnosticSeverity::Info,
+            LogLevel::Success => DiagnosticSeverity::Success,
+            LogLevel::Warn => DiagnosticSeverity::Warn,
+            LogLevel::Error => DiagnosticSeverity::Error,
+        };
+        let entry = if !self.demo_mode {
+            log_event(diag_sev, component, &message)
+        } else {
+            let secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() % 86400)
+                .unwrap_or(0);
+            macrocopy_core::diagnostics::DiagnosticLogEntry {
+                timestamp: format!(
+                    "{:02}:{:02}:{:02}",
+                    secs / 3600,
+                    (secs % 3600) / 60,
+                    secs % 60
+                ),
+                level: diag_sev,
+                component: component.to_string(),
+                message: message.clone(),
+            }
+        };
         self.activity_log.push(ActivityLogEntry {
-            timestamp: format!("{h:02}:{m:02}:{s:02}"),
-            message: msg.into(),
+            timestamp: entry.timestamp,
+            message: if component == "App" {
+                message
+            } else {
+                format!("[{component}] {message}")
+            },
             level,
         });
         if self.activity_log.len() > 2000 {
             self.activity_log.drain(0..500);
         }
+    }
+
+    /// Captures an internal/tool error into a structured `DiagnosticReport`, persists it to
+    /// `macrocopy.log`, and opens the Internal Error & GitHub Issue Reporter modal.
+    pub fn report_internal_error(
+        &mut self,
+        kind: DiagnosticReportKind,
+        component: &'static str,
+        title: impl Into<String>,
+        error_message: impl Into<String>,
+        auto_open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let err_str = error_message.into();
+        self.push_component_log(component, err_str.clone(), LogLevel::Error);
+        self.session_error_count += 1;
+        let report = DiagnosticReport::new(
+            kind,
+            component,
+            title,
+            err_str,
+            None,
+            self.theme_mode.label(),
+            self.language.label(),
+        );
+        self.last_error_report = Some(report.clone());
+        if auto_open {
+            self.modal_seq = self.modal_seq.wrapping_add(1);
+            self.active_error_report = Some(report);
+            self.closing_error_report = false;
+            self.error_modal_tab = ErrorModalTab::Logs;
+            self.error_modal_feedback = None;
+            self.show_global_settings = false;
+            self.show_about = false;
+            self.show_source_picker = false;
+            self.show_target_picker = false;
+        }
+        cx.notify();
+    }
+
+    pub fn open_manual_diagnostic_report(&mut self, cx: &mut Context<Self>) {
+        let report = DiagnosticReport::new(
+            DiagnosticReportKind::ManualReport,
+            "Diagnostics",
+            "User diagnostic report",
+            "No fatal error occurred — manual bug report or feedback with recent logs attached.",
+            None,
+            self.theme_mode.label(),
+            self.language.label(),
+        );
+        self.modal_seq = self.modal_seq.wrapping_add(1);
+        self.active_error_report = Some(report);
+        self.closing_error_report = false;
+        self.error_modal_tab = ErrorModalTab::Logs;
+        self.error_modal_feedback = None;
+        self.show_global_settings = false;
+        self.closing_global_settings = false;
+        self.show_about = false;
+        self.closing_about = false;
+        cx.notify();
+    }
+
+    pub fn reopen_last_error_or_diagnostics(&mut self, cx: &mut Context<Self>) {
+        if let Some(last) = self.last_error_report.clone() {
+            self.modal_seq = self.modal_seq.wrapping_add(1);
+            self.active_error_report = Some(last);
+            self.closing_error_report = false;
+            self.error_modal_tab = ErrorModalTab::Logs;
+            self.error_modal_feedback = None;
+            self.show_global_settings = false;
+            self.show_about = false;
+            cx.notify();
+        } else {
+            self.open_manual_diagnostic_report(cx);
+        }
+    }
+
+    pub fn open_sample_error_preview(&mut self, cx: &mut Context<Self>) {
+        let logs = if self.demo_mode {
+            vec![
+                "[18:04:12] [INFO] [App] Macrocopy v0.1.0 started (windows / x86_64) — log: macrocopy.log".into(),
+                "[18:04:18] [INFO] [Transfer] Queued 7 file(s) -> D:\\Archives\\Lumon_Backup_2026".into(),
+                "[18:04:22] [OK] [Transfer] Verified ColdHarbor_4K_Master.mov [a83f9c02...] (4920ms)".into(),
+                "[18:04:25] [WARN] [ImageFlasher] Volume lock retry #1 on \\\\.\\E: (Retro SD 128GB)".into(),
+                "[18:04:26] [ERROR] [ImageFlasher] Raw device lock failed: Access is denied (os error 5)".into(),
+            ]
+        } else {
+            let live = recent_log_lines(30);
+            if live.is_empty() {
+                vec![
+                    "[18:04:12] [INFO] [App] Macrocopy diagnostics active — macrocopy.log".into(),
+                    "[18:04:26] [ERROR] [ImageFlasher] Simulated internal failure preview".into(),
+                ]
+            } else {
+                live
+            }
+        };
+
+        let mut report = DiagnosticReport::new(
+            DiagnosticReportKind::ToolError,
+            "ImageFlasher",
+            "Raw volume lock failed on E:\\ (simulated preview)",
+            "Simulated I/O failure on removable volume E:\\ — Access is denied (os error 5). Run as Administrator or close Explorer windows holding handles on the target drive.",
+            Some(
+                "   0: macrocopy_core::flasher::open_raw_volume\n   1: macrocopy_core::flasher::flash_image_to_volume\n   2: macrocopy::app::MacrocopyApp::run_image_flasher"
+                    .into(),
+            ),
+            self.theme_mode.label(),
+            self.language.label(),
+        );
+        report.recent_logs = logs;
+        if self.demo_mode {
+            report.id = "MC-20261224-180426".into();
+            report.system_info = SystemInfo {
+                app_version: macrocopy_core::diagnostics::APP_VERSION.into(),
+                os: "windows".into(),
+                arch: "x86_64".into(),
+                cpu_cores: 16,
+                theme: self.theme_mode.label().into(),
+                language: self.language.label().into(),
+                log_path: "macrocopy.log".into(),
+            };
+        }
+        self.modal_seq = self.modal_seq.wrapping_add(1);
+        self.active_error_report = Some(report);
+        self.closing_error_report = false;
+        self.error_modal_tab = ErrorModalTab::Logs;
+        self.error_modal_feedback = None;
+        self.show_global_settings = false;
+        self.closing_global_settings = false;
+        cx.notify();
+    }
+
+    pub fn close_error_report(&mut self, cx: &mut Context<Self>) {
+        if self.active_error_report.is_none() || self.closing_error_report {
+            return;
+        }
+        self.closing_error_report = true;
+        let seq = self.modal_seq;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            smol::Timer::after(Duration::from_millis(145)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.closing_error_report && app.modal_seq == seq {
+                    app.active_error_report = None;
+                    app.closing_error_report = false;
+                    app.error_modal_feedback = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn submit_error_to_github(&mut self, cx: &mut Context<Self>) {
+        let Some(report) = &self.active_error_report else {
+            return;
+        };
+        let url = report.github_issue_url(self.error_redact_paths);
+        match open_url_in_browser(&url) {
+            Ok(()) => {
+                self.error_modal_feedback = Some(
+                    "Opened pre-filled GitHub Issue in your default browser — thank you for reporting!"
+                        .to_string(),
+                );
+                self.status_banner = Some("Opened GitHub Issue reporter in browser.".to_string());
+            }
+            Err(e) => {
+                let md = report.to_markdown(self.error_redact_paths);
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(md));
+                self.error_modal_feedback = Some(format!(
+                    "Could not launch browser ({e}) — full Markdown report copied to clipboard."
+                ));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn copy_active_error_report(&mut self, cx: &mut Context<Self>) {
+        let Some(report) = &self.active_error_report else {
+            return;
+        };
+        let md = report.to_markdown(self.error_redact_paths);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(md));
+        self.error_modal_feedback =
+            Some("Full Markdown diagnostic report copied to clipboard.".to_string());
+        cx.notify();
+    }
+
+    pub fn export_active_error_bundle(&mut self, cx: &mut Context<Self>) {
+        let Some(report) = &self.active_error_report else {
+            return;
+        };
+        match export_diagnostic_bundle(report, &self.config_path, self.error_redact_paths) {
+            Ok(path) => {
+                self.error_modal_feedback =
+                    Some(format!("Saved diagnostic bundle to {}", path.display()));
+            }
+            Err(e) => {
+                self.error_modal_feedback = Some(format!("Failed saving bundle: {e}"));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn open_portable_log_file(&mut self, cx: &mut Context<Self>) {
+        let log_path = resolve_log_path(&self.config_path);
+        if let Err(e) = open_path_in_os(&log_path) {
+            self.status_banner = Some(format!("Could not open log file: {e}"));
+        } else {
+            self.status_banner = Some(format!("Opened {}", log_path.display()));
+        }
+        cx.notify();
+    }
+
+    pub fn copy_session_log(&mut self, cx: &mut Context<Self>) {
+        let text: String = self
+            .activity_log
+            .iter()
+            .map(|e| format!("[{}] {}", e.timestamp, e.message))
+            .collect::<Vec<_>>()
+            .join("\n");
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        self.status_banner = Some("Session log copied to clipboard.".to_string());
+        cx.notify();
     }
 
     pub fn persist_config(&mut self) {
@@ -1135,6 +1436,7 @@ impl MacrocopyApp {
                 "about" => self.toggle_about(cx),
                 "settings" => self.toggle_global_settings(cx),
                 "source" => self.open_source_picker(cx),
+                "error" | "crash" | "diagnostics" => self.open_sample_error_preview(cx),
                 _ => {}
             }
         }
@@ -1408,7 +1710,8 @@ impl MacrocopyApp {
             rnd4k_read_iops: 19_148.0,
             rnd4k_write_mbps: 186.2,
             rnd4k_write_iops: 47_667.0,
-            elapsed_secs: 9.8,
+            direct_io: true,
+            elapsed_secs: 14.6,
         });
         self.checksum_results = vec![
             FileChecksumResult {
@@ -1959,7 +2262,18 @@ impl MacrocopyApp {
                                 Err(e) => {
                                     let msg = format!("Image Flasher error: {e}");
                                     app.tool_status = Some(msg.clone());
-                                    app.push_log(msg, LogLevel::Error);
+                                    if !matches!(e, macrocopy_core::MacrocopyError::Cancelled) {
+                                        app.report_internal_error(
+                                            DiagnosticReportKind::ToolError,
+                                            "ImageFlasher",
+                                            "Image flashing / backup failed",
+                                            msg,
+                                            true,
+                                            cx,
+                                        );
+                                    } else {
+                                        app.push_component_log("ImageFlasher", msg, LogLevel::Warn);
+                                    }
                                 }
                             }
                             cx.notify();
@@ -2079,7 +2393,20 @@ impl MacrocopyApp {
                                     app.push_log(msg, LogLevel::Info);
                                 }
                                 Err(e) => {
-                                    app.tool_status = Some(format!("Flash Test error: {e}"));
+                                    let msg = format!("Flash Test error: {e}");
+                                    app.tool_status = Some(msg.clone());
+                                    if !matches!(e, macrocopy_core::MacrocopyError::Cancelled) {
+                                        app.report_internal_error(
+                                            DiagnosticReportKind::ToolError,
+                                            "FlashTest",
+                                            "Flash capacity test failed",
+                                            msg,
+                                            true,
+                                            cx,
+                                        );
+                                    } else {
+                                        app.push_component_log("FlashTest", msg, LogLevel::Warn);
+                                    }
                                 }
                             }
                             cx.notify();
@@ -2107,6 +2434,22 @@ impl MacrocopyApp {
             return;
         };
         let bytes = self.benchmark_size.bytes();
+        if let Some(free) = self
+            .volumes
+            .iter()
+            .find(|v| v.path == vol)
+            .and_then(|v| v.free_bytes)
+            && free < bytes.saturating_add(64 * 1024 * 1024)
+        {
+            self.tool_status = Some(format!(
+                "Not enough free space on {} (need {}, available {}). Pick a smaller test size.",
+                vol.display(),
+                format_bytes(bytes),
+                format_bytes(free)
+            ));
+            cx.notify();
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.tool_cancel = Some(cancel.clone());
         self.tool_busy = true;
@@ -2150,8 +2493,13 @@ impl MacrocopyApp {
                             match res {
                                 Ok(m) => {
                                     app.tool_progress = 1.0;
+                                    let mode_tag = if m.direct_io {
+                                        "Direct I/O"
+                                    } else {
+                                        "Buffered"
+                                    };
                                     let msg = format!(
-                                        "Benchmark done in {:.1}s — SEQ1M Read {:.1} / Write {:.1} MB/s • RND4K {:.0}/{:.0} IOPS",
+                                        "Benchmark done in {:.1}s ({mode_tag}) — SEQ1M Read {:.1} / Write {:.1} MB/s • RND4K {:.0}/{:.0} IOPS",
                                         m.elapsed_secs,
                                         m.seq1m_read_mbps,
                                         m.seq1m_write_mbps,
@@ -2164,7 +2512,20 @@ impl MacrocopyApp {
                                     app.push_log(msg, LogLevel::Success);
                                 }
                                 Err(e) => {
-                                    app.tool_status = Some(format!("Benchmark error: {e}"));
+                                    let msg = format!("Benchmark error: {e}");
+                                    app.tool_status = Some(msg.clone());
+                                    if !matches!(e, macrocopy_core::MacrocopyError::Cancelled) {
+                                        app.report_internal_error(
+                                            DiagnosticReportKind::ToolError,
+                                            "Benchmark",
+                                            "Drive benchmark failed",
+                                            msg,
+                                            true,
+                                            cx,
+                                        );
+                                    } else {
+                                        app.push_component_log("Benchmark", msg, LogLevel::Warn);
+                                    }
                                 }
                             }
                             cx.notify();
@@ -3541,7 +3902,14 @@ impl MacrocopyApp {
                             Err(e) => {
                                 let msg = format!("Format error: {e}");
                                 app.tool_status = Some(msg.clone());
-                                app.push_log(msg, LogLevel::Error);
+                                app.report_internal_error(
+                                    DiagnosticReportKind::ToolError,
+                                    "Formatter",
+                                    "Volume format failed",
+                                    msg,
+                                    true,
+                                    cx,
+                                );
                             }
                         }
                         app.refresh_browser();
@@ -3607,7 +3975,14 @@ impl MacrocopyApp {
                             Err(e) => {
                                 let msg = format!("FATSorter error: {e}");
                                 app.tool_status = Some(msg.clone());
-                                app.push_log(msg, LogLevel::Error);
+                                app.report_internal_error(
+                                    DiagnosticReportKind::ToolError,
+                                    "FATSorter",
+                                    "FAT32 directory sort failed",
+                                    msg,
+                                    true,
+                                    cx,
+                                );
                             }
                         }
                         cx.notify();
@@ -4074,13 +4449,63 @@ impl Render for MacrocopyApp {
                             .unwrap_or_else(|| "Ready".to_string()),
                     ),
             )
-            .child(format!(
-                "Portable • {}",
-                self.config_path
-                    .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "macrocopy.toml".to_string())
-            ));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("footer-diagnostics-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .bg(if self.session_error_count > 0 {
+                                rgba(0xf8717126)
+                            } else {
+                                theme.bg_card
+                            })
+                            .border_1()
+                            .border_color(if self.session_error_count > 0 {
+                                theme.accent_red
+                            } else {
+                                theme.border
+                            })
+                            .text_color(if self.session_error_count > 0 {
+                                theme.accent_red
+                            } else {
+                                theme.text_secondary
+                            })
+                            .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.reopen_last_error_or_diagnostics(cx);
+                            }))
+                            .child(icon_img(
+                                if self.session_error_count > 0 {
+                                    "error"
+                                } else {
+                                    "globe"
+                                },
+                                13.0,
+                            ))
+                            .child(if self.session_error_count > 0 {
+                                format!("{} Error(s) • Report", self.session_error_count)
+                            } else {
+                                "Logs & Report".to_string()
+                            }),
+                    )
+                    .child(format!(
+                        "Portable • {}",
+                        self.config_path
+                            .file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "macrocopy.toml".to_string())
+                    )),
+            );
 
         div()
             .id("macrocopy-root")
@@ -4147,6 +4572,9 @@ impl Render for MacrocopyApp {
             })
             .when(self.show_about, |el| {
                 el.child(modals::render_about_modal(self, cx))
+            })
+            .when(self.active_error_report.is_some(), |el| {
+                el.child(error_modal::render_error_report_modal(self, cx))
             })
     }
 }

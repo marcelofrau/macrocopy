@@ -6,6 +6,7 @@
 pub mod benchmark;
 pub mod browser;
 pub mod checksum;
+pub mod diagnostics;
 pub mod engine;
 pub mod fast_delete;
 pub mod fat_sorter;
