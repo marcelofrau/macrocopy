@@ -87,6 +87,14 @@ impl QueueFilter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserSortColumn {
+    Name,
+    Kind,
+    Size,
+    Modified,
+}
+
 #[derive(Debug, Clone)]
 pub enum TreeRowKind {
     SectionHeader(String),
@@ -166,6 +174,8 @@ pub struct MacrocopyApp {
     pub tree_children_cache: HashMap<PathBuf, Vec<BrowserEntry>>,
     pub tree_rows: Vec<TreeRow>,
     pub show_hidden: bool,
+    pub browser_sort_col: BrowserSortColumn,
+    pub browser_sort_asc: bool,
 
     // Active job workspace projection (kept synced with jobs[active_job_idx])
     pub active_tab: MainTab,
@@ -266,6 +276,8 @@ impl MacrocopyApp {
             tree_children_cache: HashMap::new(),
             tree_rows: Vec::new(),
             show_hidden,
+            browser_sort_col: BrowserSortColumn::Name,
+            browser_sort_asc: true,
             active_tab: MainTab::FileList,
             destination: initial_dest,
             options,
@@ -417,6 +429,7 @@ impl MacrocopyApp {
         match list_directory(&self.browser_dir, self.show_hidden, "") {
             Ok(entries) => {
                 self.browser_entries = entries;
+                self.sort_browser_entries();
                 self.browser_error = None;
             }
             Err(e) => {
@@ -424,6 +437,47 @@ impl MacrocopyApp {
                 self.browser_error = Some(e.to_string());
             }
         }
+    }
+
+    pub fn set_browser_sort(&mut self, col: BrowserSortColumn, cx: &mut Context<Self>) {
+        if self.browser_sort_col == col {
+            self.browser_sort_asc = !self.browser_sort_asc;
+        } else {
+            self.browser_sort_col = col;
+            self.browser_sort_asc = true;
+        }
+        self.sort_browser_entries();
+        cx.notify();
+    }
+
+    fn sort_browser_entries(&mut self) {
+        let col = self.browser_sort_col;
+        let asc = self.browser_sort_asc;
+        self.browser_entries.sort_by(|a, b| {
+            // Keep folders grouped at the top for intuitive file browsing
+            let dir_ord = b.is_dir.cmp(&a.is_dir);
+            if dir_ord != std::cmp::Ordering::Equal {
+                return dir_ord;
+            }
+            let ord = match col {
+                BrowserSortColumn::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                BrowserSortColumn::Kind => {
+                    let ka = a.extension.as_deref().unwrap_or("");
+                    let kb = b.extension.as_deref().unwrap_or("");
+                    ka.cmp(kb)
+                        .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                }
+                BrowserSortColumn::Size => a
+                    .size
+                    .cmp(&b.size)
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+                BrowserSortColumn::Modified => a
+                    .modified
+                    .cmp(&b.modified)
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+            };
+            if asc { ord } else { ord.reverse() }
+        });
     }
 
     fn rebuild_tree_rows(&mut self) {

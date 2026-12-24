@@ -1,124 +1,87 @@
 <p align="center">
-  <img src="assets/branding/social-preview.png" alt="Macrocopy — Blazing-Fast Native File Copy & One-Way Sync" width="100%" />
+  <img src="assets/branding/social-preview.png" alt="Macrocopy — Precision file transfer, refined." width="100%" />
 </p>
 
 <h1 align="center">Macrocopy</h1>
 
 <p align="center">
   <strong>Precision file transfer, refined.</strong><br/>
-  Portable, cross-platform file copy, move, and one-way sync manager built with Rust and GPUI.
+  A fast, free, portable file copy, move, and one-way sync manager for Windows, Linux, and macOS.
 </p>
 
 <p align="center">
   <a href="https://github.com/marcelofrau/macrocopy/actions/workflows/ci.yml">
-    <img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/marcelofrau/macrocopy/ci.yml?branch=main&style=for-the-badge&label=CI" />
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/marcelofrau/macrocopy/ci.yml?branch=main&style=for-the-badge&label=CI" />
   </a>
-  <img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0--or--later-2dd4bf?style=for-the-badge" />
-  <img alt="Built with Rust" src="https://img.shields.io/badge/Rust-2024%20Edition-f59e0b?style=for-the-badge&logo=rust&logoColor=white" />
-  <img alt="Renderer: GPUI" src="https://img.shields.io/badge/UI-GPUI%200.3%20(120%20FPS)-38bdf8?style=for-the-badge" />
-  <img alt="Portable" src="https://img.shields.io/badge/Distribution-Single%20Portable%20Binary-34d399?style=for-the-badge" />
+  <a href="LICENSE">
+    <img alt="GPL-3.0 License" src="https://img.shields.io/badge/License-GPL--3.0-2dd4bf?style=for-the-badge" />
+  </a>
+  <img alt="Portable" src="https://img.shields.io/badge/Single%20Portable%20Binary-No%20Installer-34d399?style=for-the-badge" />
+  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%E2%80%A2%20Linux%20%E2%80%A2%20macOS-38bdf8?style=for-the-badge" />
 </p>
 
 ---
 
-## Why Macrocopy?
+## Meet Macrocopy
 
-**Macrocopy** brings the speed, safety, and practicality of classic power-user copy managers like TeraCopy into a **100% free (GPL-3.0), self-contained, GPU-accelerated** desktop application — with **zero Windows shell extensions**, **zero installer**, and **zero native OS dialog lock-in**.
+Moving gigabytes of photos, backups, or project folders shouldn't mean staring at a stalled OS dialog — or installing bloated shell extensions that hijack your right-click menu.
 
-Its visual language blends nostalgic **Windows XP glossy tactility** with the clean retro-futurist terminal precision of **Severance (Lumon Macrodata Refinement)**, complete with three live-switchable themes (**Lumon Dark**, **XP Daylight**, and **MDR Terminal**).
+**Macrocopy** is a dedicated, ultra-responsive desktop transfer manager inspired by the speed and clarity of **TeraCopy**, with a visual soul that blends nostalgic **Windows XP glossy tactility** and **Severance (Lumon MDR)** retro-futurist precision.
 
----
-
-## Key Features
-
-- **Multi-Job Transfer Queues & Decoupled Cross-Platform Pickers**
-  - Manage multiple transfer queues side-by-side from the collapsible left **Transfers** sidebar (`+ New` transfer, live status & progress per job).
-  - **100% self-contained GPUI popups** (zero native OS dialogs — identical UX across **Windows, Linux, and macOS**):
-    - **`Source` Popup**: Master-Detail TreeView + file list with checkboxes to cherry-pick exact files & folders.
-    - **`Target` Popup**: Editable destination path (`Ctrl+V` / `Enter` / auto-create), folder TreeView, recent targets, and inline **`+ New Folder`** creation.
-  - Full **external Drag & Drop** onto the main window at any time.
-- **Editable Virtualized Transfer Queue (`100k+` files smooth)**
-  - Inspect every planned action (*Copy*, *Move*, *Update*, *Skip Existing*, *Conflict*, *Auto-Rename*) before starting.
-  - Check/uncheck individual files to include or exclude them on the fly, filter by status (*All*, *Queued*, *Conflicts*, *Errors*, *Skipped*, *Done*), and retry individual failed files with one click.
-- **Four Transfer & Sync Modes (v1)**
-  - **Copy** — Fast copy with full conflict policy control.
-  - **Move** — Same-volume atomic rename fast path; cross-volume copy + verify + source cleanup only after verification succeeds.
-  - **One-Way Sync (Missing Only / Additive)** — Copies only files that do not yet exist in the destination; **never overwrites** existing data.
-  - **One-Way Sync (Update Newer / `rsync`-style)** — Copies missing files and updates only files that are newer or have a different size.
-- **High-Performance Native Engine (`macrocopy-core`)**
-  - **Double-buffered overlapped pipeline** for large files (dedicated reader + on-the-fly hasher overlapped with destination writer).
-  - **Windows optimizations:** extended long path (`\\?\`) support, NTFS pre-allocation via `SetFileInformationByHandle` (`FileEndOfFileInfo`) to prevent fragmentation, `FILE_FLAG_SEQUENTIAL_SCAN`, and automatic **SSD/NVMe vs. HDD** media detection (`IOCTL_STORAGE_QUERY_PROPERTY`).
-  - **Cooperative block-level Pause & Resume** without corrupting in-flight files, plus optional atomic `.macrocopy.part` temporary files.
-- **On-the-Fly Cryptographic Verification**
-  - **BLAKE3** (default, multi-core multi-GB/s), **xxHash3** (ultra-light), **SHA-256** (standard), or **Off**.
-  - Source hash is computed during the transfer read pass (zero double-read on source), followed by destination readback verification.
-- **Animated Live Transfer Stage & Throughput Chart**
-  - Smooth GPU-rendered animations, dual progress bars (overall + active file), real-time **MB/s area chart** drawn via GPUI `canvas`, peak/average/ETA telemetry, Windows Taskbar progress (`ITaskbarList3`), and cancelable post-copy power actions (*Play Sound*, *Close App*, *Sleep PC*, *Shutdown PC*).
-- **True Single-Binary Portability**
-  - All GUI icons and branding are embedded inside the executable. Configuration (`macrocopy.toml`) is saved right beside the binary with zero Registry writes.
+Drop it anywhere on a USB drive or desktop, run it, and transfer with complete control.
 
 ---
 
-## Icon Set & Visual Direction
+## What You Can Do With Macrocopy
 
-Macrocopy ships with 16 custom-sliced glossy GUI icons (`assets/icons/`), a multi-resolution Windows `.ico` (`assets/branding/macrocopy.ico`), and a scriptable asset pipeline (`scripts/generate_assets.py`).
-
-<p align="center">
-  <img src="assets/icons/icons-preview-sheet.png" alt="Macrocopy Sliced GUI Icons" width="420" />
-</p>
-
----
-
-## Architecture
-
-Macrocopy is organized as a clean two-crate Cargo workspace so the I/O engine stays independently testable and benchmarkable:
-
-```text
-macrocopy/
-├── crates/
-│   ├── macrocopy-core/     # Pure transfer, sync, verification, browser & OS integration engine
-│   └── macrocopy-ui/       # GPU-accelerated GPUI desktop interface (binary: macrocopy)
-├── assets/
-│   ├── branding/           # app-icon.png, macrocopy.ico, social-preview.png
-│   └── icons/              # 16 sliced transparent 128×128 GUI icons
-├── scripts/
-│   └── generate_assets.py  # Reproducible supersampled asset & ICO generator
-└── LICENSE                 # GNU General Public License v3.0
-```
+| Capability | Why You'll Love It |
+| :--- | :--- |
+| **Fast Copy & Safe Move** | Keeps your SSD/NVMe saturated with overlapped I/O and disk pre-allocation. In Move mode, source files are removed **only** after transfer & verification succeed. |
+| **One-Way Sync** | Copy only missing files (*Additive* — never overwrites anything) or update only newer/changed files (*Update* — `rsync`-style one-way sync) with a clear preview before starting. |
+| **Editable Transfer Queues** | Manage multiple transfers from the left queue sidebar. Uncheck individual files before or during a job, filter by status, and retry failed items with a single click. |
+| **Built-In File & Folder Pickers** | Browse drives, sort by **Name, Type, Size, or Modified**, pick exact files, type or paste destination paths, and create new target folders right inside the app — or simply drag & drop from anywhere. |
+| **Automatic Integrity Verification** | Verify every copied byte with **BLAKE3**, **xxHash3**, or **SHA-256** so you know your backups arrived intact. |
+| **Pause, Resume & Conflict Control** | Pause mid-transfer without losing progress. Resolve file collisions interactively (*Overwrite*, *Skip*, *Auto-Rename*, or *Apply to all*) and automate post-transfer actions (*Sound*, *Close*, *Sleep*, or *Shutdown*). |
+| **Live Speed Graph & Activity Log** | Watch real-time throughput (MB/s), peak/average speed, ETA, taskbar progress, and a clean per-file log rendered smoothly on the GPU. |
+| **Three Built-In Themes** | Switch live between **Lumon Dark**, **XP Daylight**, and **MDR Terminal** — saved right next to the executable in `macrocopy.toml`. |
 
 ---
 
-## Building from Source
+## Truly Portable & Free Forever
 
-### Prerequisites
-- **Rust** (stable toolchain, edition 2024 — MSVC toolchain on Windows)
-- Platform GPU libraries (DirectX on Windows, Metal on macOS, Vulkan/X11/Wayland on Linux)
+- **Zero Installer & Zero Registry Edits:** One standalone executable with all assets embedded. Put it on a flash drive and carry your settings with you.
+- **No Shell Hijacking:** Macrocopy never modifies your OS Explorer context menus or replaces system copy/paste unless you want to open it.
+- **100% Open Source (GPL-3.0):** Free software with no telemetry, no subscriptions, and no paywalled Pro tier.
 
-### Run & Test
+---
 
-```powershell
-# Run core engine unit & integration tests
-cargo test -p macrocopy-core
+## Getting Macrocopy
 
-# Run Macrocopy in debug mode
-cargo run -p macrocopy
+### Download Portable Build
+Grab the latest portable release for **Windows**, **Linux**, or **macOS** from the [**Releases**](https://github.com/marcelofrau/macrocopy/releases) page, extract (or run the standalone `.exe`), and start transferring.
 
-# Build optimized single-binary portable executable
+### Build From Source
+If you have [Rust](https://rustup.rs/) installed:
+
+```bash
+git clone https://github.com/marcelofrau/macrocopy.git
+cd macrocopy
 cargo build --release -p macrocopy
-# Output: target/release/macrocopy.exe (Windows) or target/release/macrocopy (Linux/macOS)
 ```
+
+The standalone portable binary will be ready at `target/release/macrocopy` (`macrocopy.exe` on Windows).
 
 ---
 
-## Roadmap
+## What's Coming Next
 
-- [x] **v0.1 (Current):** Core double-buffered engine, Windows NTFS pre-allocation + SSD/HDD detection, Copy/Move/One-Way Sync (Additive & Update), BLAKE3/xxHash3/SHA-256 verification, built-in cross-platform browser, external drag & drop, animated GPUI transfer stage & chart, conflict modal, per-file retry, portable `.exe`, About dialog.
-- [ ] **v0.2:** Scheduled & recurring jobs (built on `JobSpec`), Mirror mode with explicit deletion diff preview, `.blake3` / `.sha256` manifest export & standalone verify mode, glob exclude presets (`.gitignore`-style).
+- **Scheduled Transfers:** Run recurring backups and one-way sync jobs automatically.
+- **Mirror Sync Mode:** Full destination mirroring with an explicit deletion preview before anything is removed.
+- **Checksum Manifests:** Export and verify `.blake3` / `.sha256` verification files.
 
 ---
 
 ## License
 
-Copyright (C) 2026 Macrocopy Contributors.
-
-Macrocopy is free software licensed under the **GNU General Public License v3.0 or later** — see [LICENSE](LICENSE) for full details.
+Copyright (C) 2026 Macrocopy Contributors.  
+Licensed under the **GNU General Public License v3.0 or later** — see [LICENSE](LICENSE).

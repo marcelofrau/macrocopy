@@ -40,6 +40,9 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                 .child(
                     div()
                         .id("new-job-btn")
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .px_2()
                         .py_0p5()
                         .rounded_sm()
@@ -52,6 +55,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.create_new_job(cx);
                         }))
+                        .child(icon_img("copy", 13.0))
                         .child("+ New"),
                 ),
         )

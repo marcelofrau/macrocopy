@@ -210,3 +210,11 @@ pub fn format_duration(secs: f64) -> String {
         format!("{s}s")
     }
 }
+
+pub fn format_modified_time(time: Option<std::time::SystemTime>) -> String {
+    let Some(ts) = time else {
+        return "—".to_string();
+    };
+    let dt: chrono::DateTime<chrono::Local> = ts.into();
+    dt.format("%Y-%m-%d %H:%M").to_string()
+}

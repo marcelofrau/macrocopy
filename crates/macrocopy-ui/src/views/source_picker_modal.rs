@@ -1,12 +1,13 @@
 //! Decoupled Master-Detail Source File & Folder Picker Popup (100% self-contained GPUI).
-//! Triggered from the `Source` button in the main toolbar; works identically on Windows, Linux, and macOS.
+//! Features a lazy-expandable Folder TreeView on the left and a sortable multi-column
+//! file table (Name, Type, Size, Modified) on the right.
 
-use crate::app::{MacrocopyApp, TreeRowKind};
+use crate::app::{BrowserSortColumn, MacrocopyApp, TreeRowKind};
 use crate::assets::icon_img;
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgba, uniform_list,
 };
-use macrocopy_core::telemetry::format_bytes;
+use macrocopy_core::telemetry::{format_bytes, format_modified_time};
 
 pub fn render_source_picker_modal(
     app: &MacrocopyApp,
@@ -16,6 +17,16 @@ pub fn render_source_picker_modal(
     let tree_count = app.tree_rows.len();
     let detail_count = app.browser_entries.len();
     let selected_count = app.browser_selected.len();
+    let sort_col = app.browser_sort_col;
+    let sort_asc = app.browser_sort_asc;
+
+    let sort_indicator = |col: BrowserSortColumn| -> &'static str {
+        if sort_col == col {
+            if sort_asc { " ▲" } else { " ▼" }
+        } else {
+            ""
+        }
+    };
 
     let tree_list = uniform_list(
         "src-picker-tree",
@@ -156,6 +167,101 @@ pub fn render_source_picker_modal(
     )
     .size_full();
 
+    // Sortable Column Header Row (Name | Type | Size | Modified)
+    let columns_header = div()
+        .flex()
+        .items_center()
+        .w_full()
+        .h(px(26.0))
+        .px_3()
+        .gap_2()
+        .bg(theme.bg_panel)
+        .border_b_1()
+        .border_color(theme.border)
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(div().w(px(16.0)).flex_shrink_0())
+        .child(
+            div()
+                .id("sp-sort-name")
+                .flex_1()
+                .min_w_0()
+                .cursor_pointer()
+                .text_color(if sort_col == BrowserSortColumn::Name {
+                    theme.accent_teal
+                } else {
+                    theme.text_muted
+                })
+                .hover(|s| s.text_color(theme.text_primary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_browser_sort(BrowserSortColumn::Name, cx);
+                }))
+                .child(SharedString::from(format!(
+                    "Name{}",
+                    sort_indicator(BrowserSortColumn::Name)
+                ))),
+        )
+        .child(
+            div()
+                .id("sp-sort-type")
+                .w(px(74.0))
+                .flex_shrink_0()
+                .cursor_pointer()
+                .text_color(if sort_col == BrowserSortColumn::Kind {
+                    theme.accent_teal
+                } else {
+                    theme.text_muted
+                })
+                .hover(|s| s.text_color(theme.text_primary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_browser_sort(BrowserSortColumn::Kind, cx);
+                }))
+                .child(SharedString::from(format!(
+                    "Type{}",
+                    sort_indicator(BrowserSortColumn::Kind)
+                ))),
+        )
+        .child(
+            div()
+                .id("sp-sort-size")
+                .w(px(76.0))
+                .flex_shrink_0()
+                .cursor_pointer()
+                .text_color(if sort_col == BrowserSortColumn::Size {
+                    theme.accent_teal
+                } else {
+                    theme.text_muted
+                })
+                .hover(|s| s.text_color(theme.text_primary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_browser_sort(BrowserSortColumn::Size, cx);
+                }))
+                .child(SharedString::from(format!(
+                    "Size{}",
+                    sort_indicator(BrowserSortColumn::Size)
+                ))),
+        )
+        .child(
+            div()
+                .id("sp-sort-mod")
+                .w(px(116.0))
+                .flex_shrink_0()
+                .cursor_pointer()
+                .text_color(if sort_col == BrowserSortColumn::Modified {
+                    theme.accent_teal
+                } else {
+                    theme.text_muted
+                })
+                .hover(|s| s.text_color(theme.text_primary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_browser_sort(BrowserSortColumn::Modified, cx);
+                }))
+                .child(SharedString::from(format!(
+                    "Modified{}",
+                    sort_indicator(BrowserSortColumn::Modified)
+                ))),
+        );
+
     let detail_list = uniform_list(
         "src-picker-files",
         detail_count,
@@ -179,12 +285,27 @@ pub fn render_source_picker_modal(
                     theme.bg_app
                 };
 
+                let kind_label = if is_dir {
+                    "Folder".to_string()
+                } else {
+                    entry
+                        .extension
+                        .as_deref()
+                        .map(|e| e.to_ascii_uppercase())
+                        .unwrap_or_else(|| "File".to_string())
+                };
+                let size_label = if is_dir {
+                    "—".to_string()
+                } else {
+                    format_bytes(entry.size)
+                };
+                let mod_label = format_modified_time(entry.modified);
+
                 rows.push(
                     div()
                         .id(("sp-file-row", ix))
                         .flex()
                         .items_center()
-                        .justify_between()
                         .w_full()
                         .h(px(28.0))
                         .px_3()
@@ -193,49 +314,57 @@ pub fn render_source_picker_modal(
                         .hover(|s| s.bg(theme.bg_hover))
                         .child(
                             div()
+                                .id(("sp-chk", ix))
                                 .flex()
                                 .items_center()
-                                .gap_2()
+                                .justify_center()
+                                .w(px(15.0))
+                                .h(px(15.0))
+                                .flex_shrink_0()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if is_selected {
+                                    theme.accent_teal
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_1()
+                                .border_color(if is_selected {
+                                    theme.accent_teal
+                                } else {
+                                    theme.border
+                                })
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_browser_select(check_path.clone(), cx);
+                                }))
+                                .child(if is_selected { "x" } else { "" }),
+                        )
+                        .child(
+                            div()
+                                .id(("sp-open", ix))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
                                 .flex_1()
                                 .min_w_0()
-                                .child(
-                                    div()
-                                        .id(("sp-chk", ix))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .w(px(15.0))
-                                        .h(px(15.0))
-                                        .rounded_sm()
-                                        .cursor_pointer()
-                                        .bg(if is_selected {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.bg_panel
-                                        })
-                                        .border_1()
-                                        .border_color(if is_selected {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.border
-                                        })
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.bg_app)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.toggle_browser_select(check_path.clone(), cx);
-                                        }))
-                                        .child(if is_selected { "x" } else { "" }),
-                                )
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if is_dir {
+                                        this.select_and_reveal_dir(open_path.clone(), cx);
+                                    } else {
+                                        this.toggle_browser_select(open_path.clone(), cx);
+                                    }
+                                }))
                                 .child(icon_img(if is_dir { "folder" } else { "file" }, 16.0))
                                 .child(
                                     div()
-                                        .id(("sp-open", ix))
                                         .flex_1()
                                         .min_w_0()
                                         .overflow_hidden()
                                         .whitespace_nowrap()
-                                        .cursor_pointer()
                                         .text_xs()
                                         .font_weight(if is_dir {
                                             FontWeight::MEDIUM
@@ -247,26 +376,34 @@ pub fn render_source_picker_modal(
                                         } else {
                                             theme.text_primary
                                         })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if is_dir {
-                                                this.select_and_reveal_dir(open_path.clone(), cx);
-                                            } else {
-                                                this.toggle_browser_select(open_path.clone(), cx);
-                                            }
-                                        }))
                                         .child(entry.name.clone()),
                                 ),
                         )
                         .child(
                             div()
+                                .w(px(74.0))
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
                                 .text_xs()
                                 .text_color(theme.text_muted)
+                                .child(kind_label),
+                        )
+                        .child(
+                            div()
+                                .w(px(76.0))
                                 .flex_shrink_0()
-                                .child(if is_dir {
-                                    "Open ▸".to_string()
-                                } else {
-                                    format_bytes(entry.size)
-                                }),
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child(size_label),
+                        )
+                        .child(
+                            div()
+                                .w(px(116.0))
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(mod_label),
                         ),
                 );
             }
@@ -287,8 +424,8 @@ pub fn render_source_picker_modal(
             div()
                 .flex()
                 .flex_col()
-                .w(px(860.0))
-                .h(px(580.0))
+                .w(px(940.0))
+                .h(px(600.0))
                 .rounded_xl()
                 .bg(theme.bg_panel)
                 .border_1()
@@ -366,7 +503,7 @@ pub fn render_source_picker_modal(
                         ),
                 )
                 .child(
-                    // Split Master-Detail Body: Left TreeView | Right File List
+                    // Split Master-Detail Body: Left TreeView | Right Sortable File Table
                     div()
                         .flex()
                         .flex_1()
@@ -377,7 +514,7 @@ pub fn render_source_picker_modal(
                             div()
                                 .flex()
                                 .flex_col()
-                                .w(px(270.0))
+                                .w(px(260.0))
                                 .flex_shrink_0()
                                 .h_full()
                                 .bg(theme.bg_panel)
@@ -439,6 +576,7 @@ pub fn render_source_picker_modal(
                                                 ),
                                         ),
                                 )
+                                .child(columns_header)
                                 .child(
                                     div()
                                         .flex_1()
@@ -477,7 +615,8 @@ pub fn render_source_picker_modal(
                                 .child(if selected_count > 0 {
                                     format!("{selected_count} item(s) checked — click checkboxes on folders or files")
                                 } else {
-                                    "Check files/folders above, or add the entire current folder".to_string()
+                                    "Check files/folders above, or add the entire current folder"
+                                        .to_string()
                                 }),
                         )
                         .child(
