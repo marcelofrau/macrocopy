@@ -6,6 +6,7 @@ use crate::theme::Theme;
 use crate::views::{
     jobs_sidebar, modals, queue_panel, source_picker_modal, tabs, tools_tab, transfer_stage,
 };
+use crate::widgets::about_demo::AboutDemoState;
 
 use gpui::{
     Context, ExternalPaths, FocusHandle, FontWeight, KeyDownEvent, SharedString, Window,
@@ -243,6 +244,8 @@ pub struct MacrocopyApp {
 
     // Popups & Modals
     pub show_about: bool,
+    pub about_demo: AboutDemoState,
+    about_anim_running: bool,
     pub show_global_settings: bool,
     pub show_source_picker: bool,
     pub show_target_picker: bool,
@@ -362,6 +365,8 @@ impl MacrocopyApp {
             status_banner: Some(Tr(language).slogan().to_string()),
             activity_log: Vec::new(),
             show_about: false,
+            about_demo: AboutDemoState::new(),
+            about_anim_running: false,
             show_global_settings: false,
             show_source_picker: false,
             show_target_picker: false,
@@ -396,6 +401,39 @@ impl MacrocopyApp {
 
     pub fn tr(&self) -> Tr {
         Tr(self.language)
+    }
+
+    pub fn toggle_about(&mut self, cx: &mut Context<Self>) {
+        self.show_about = !self.show_about;
+        self.show_global_settings = false;
+        if self.show_about {
+            self.about_demo.splash_uv(0.50, 0.50, 5.0, 3);
+            self.about_demo.splash_uv(0.72, 0.42, 3.6, 2);
+            if !self.about_anim_running {
+                self.about_anim_running = true;
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        smol::Timer::after(Duration::from_millis(24)).await;
+                        let keep_going = this
+                            .update(cx, |app, cx| {
+                                if !app.show_about {
+                                    app.about_anim_running = false;
+                                    return false;
+                                }
+                                app.about_demo.tick();
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(false);
+                        if !keep_going {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+        }
+        cx.notify();
     }
 
     pub fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
@@ -1961,9 +1999,7 @@ impl Render for MacrocopyApp {
                             })
                             .hover(|s| s.bg(theme.titlebar_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_about = !this.show_about;
-                                this.show_global_settings = false;
-                                cx.notify();
+                                this.toggle_about(cx);
                             }))
                             .child(icon_img("about", 18.0)),
                     )

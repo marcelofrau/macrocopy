@@ -4,10 +4,12 @@
 use crate::app::{MacrocopyApp, PendingConflict, TreeRowKind};
 use crate::assets::{branding_img, icon_img};
 use crate::theme::Theme;
+use crate::widgets::about_demo::{AboutEffectMode, render_about_marquee};
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, SharedString,
-    bounce, div, ease_in_out, prelude::*, px, rgba, uniform_list,
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, SharedString, bounce, div, ease_in_out, prelude::*, px, rgba,
+    uniform_list,
 };
 use macrocopy_core::engine::ConflictDecision;
 use macrocopy_core::job::{ConflictPolicy, HashAlgorithm, Language, PostCopyAction, ThemeMode};
@@ -1332,33 +1334,183 @@ pub fn render_global_settings_modal(
 pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
     let tr = app.tr();
+    let current_mode = app.about_demo.mode;
+    let is_paused = app.about_demo.paused;
 
     div()
+        .id("about-modal-backdrop")
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgba(0x040b12d8))
+        .bg(rgba(0x040b12dc))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .w(px(620.0))
+                .w(px(670.0))
                 .rounded_xl()
                 .bg(theme.bg_panel)
                 .border_1()
                 .border_color(theme.border_accent)
                 .shadow_lg()
                 .overflow_hidden()
+                // Interactive ZSNES Water Ripple / Snow / Lumon MDR Hero Stage
                 .child(
                     div()
+                        .id("about-ripple-stage")
+                        .relative()
                         .w_full()
-                        .h(px(230.0))
+                        .h(px(252.0))
                         .bg(theme.bg_app)
                         .overflow_hidden()
-                        .child(branding_img("social-preview.png").w_full().h_full()),
+                        .cursor_pointer()
+                        .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                            this.about_demo.handle_pointer(ev.position, false);
+                            cx.notify();
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                this.about_demo.handle_pointer(ev.position, true);
+                                cx.notify();
+                            }),
+                        )
+                        // Base artwork: Severance Lumon MDR CRT showcase
+                        .child(branding_img("social-preview.png").w_full().h_full())
+                        // Real-time GPU effect overlay (ZSNES Water Ripple / Snow / Lumon MDR)
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .child(app.about_demo.render_overlay_canvas()),
+                        )
+                        // Top-right retro effect switcher toolbar (just like ZSNES GUI Effects!)
+                        .child(
+                            div()
+                                .absolute()
+                                .top_2p5()
+                                .right_2p5()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgba(0x040f17cc))
+                                .border_1()
+                                .border_color(rgba(0x2dd4bf55))
+                                .children(AboutEffectMode::all().iter().enumerate().map(
+                                    |(i, &mode)| {
+                                        let active = current_mode == mode;
+                                        div()
+                                            .id(("about-fx", i))
+                                            .px_2p5()
+                                            .py_1()
+                                            .rounded_sm()
+                                            .cursor_pointer()
+                                            .bg(if active {
+                                                theme.accent_teal
+                                            } else {
+                                                rgba(0x00000000)
+                                            })
+                                            .text_xs()
+                                            .font_weight(if active {
+                                                FontWeight::BOLD
+                                            } else {
+                                                FontWeight::MEDIUM
+                                            })
+                                            .text_color(if active {
+                                                rgba(0x041018ff)
+                                            } else {
+                                                rgba(0xd4f4f8ee)
+                                            })
+                                            .hover(|s| {
+                                                s.bg(if active {
+                                                    theme.accent_teal
+                                                } else {
+                                                    rgba(0xffffff22)
+                                                })
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.about_demo.mode = mode;
+                                                if mode == AboutEffectMode::Water {
+                                                    this.about_demo.splash_uv(0.50, 0.50, 5.2, 3);
+                                                }
+                                                cx.notify();
+                                            }))
+                                            .child(mode.label())
+                                    },
+                                ))
+                                .child(
+                                    div()
+                                        .id("about-fx-splash")
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .bg(rgba(0xffffff1a))
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgba(0x7ef9eaff))
+                                        .hover(|s| s.bg(rgba(0xffffff30)))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.about_demo.mode = AboutEffectMode::Water;
+                                            this.about_demo.splash_uv(0.32, 0.45, 5.5, 3);
+                                            this.about_demo.splash_uv(0.68, 0.55, 5.5, 3);
+                                            cx.notify();
+                                        }))
+                                        .child("Splash!"),
+                                )
+                                .child(
+                                    div()
+                                        .id("about-fx-pause")
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgba(0xd4f4f8ee))
+                                        .hover(|s| s.bg(rgba(0xffffff22)))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.about_demo.paused = !this.about_demo.paused;
+                                            cx.notify();
+                                        }))
+                                        .child(if is_paused { "▶" } else { "❚❚" }),
+                                ),
+                        )
+                        // Subtle bottom-left interaction hint pill
+                        .child(
+                            div()
+                                .absolute()
+                                .bottom_2()
+                                .left_2p5()
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgba(0x040f17bb))
+                                .border_1()
+                                .border_color(rgba(0x2dd4bf38))
+                                .text_xs()
+                                .text_color(rgba(0xbef8f2ee))
+                                .child(match current_mode {
+                                    AboutEffectMode::Water => {
+                                        "Move or click over the artwork to create ZSNES water ripples"
+                                    }
+                                    AboutEffectMode::Snow => {
+                                        "Classic ZSNES snowfall — move mouse left/right to steer wind"
+                                    }
+                                    AboutEffectMode::Mdr => {
+                                        "Lumon MDR CRT terminal — sweep cursor to refine macrodata"
+                                    }
+                                }),
+                        ),
                 )
+                // Demoscene Animated Neon Copper-Bar + Classic Horizontal Marquee Ticker
+                .child(render_about_marquee(&app.about_demo))
+                // Body content
                 .child(
                     div()
                         .flex()
@@ -1376,9 +1528,24 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                         .items_center()
                                         .gap_3()
                                         .child(
-                                            branding_img("app-icon.png")
-                                                .w(px(44.0))
-                                                .h(px(44.0)),
+                                            div()
+                                                .p_1()
+                                                .rounded_lg()
+                                                .bg(theme.accent_teal_soft)
+                                                .border_1()
+                                                .border_color(theme.border_accent)
+                                                .child(
+                                                    branding_img("app-icon.png")
+                                                        .w(px(46.0))
+                                                        .h(px(46.0)),
+                                                )
+                                                .with_animation(
+                                                    "about-icon-breathe",
+                                                    Animation::new(Duration::from_millis(2200))
+                                                        .repeat()
+                                                        .with_easing(bounce(ease_in_out)),
+                                                    |el, d| el.opacity(0.84 + d * 0.16),
+                                                ),
                                         )
                                         .child(
                                             div()
@@ -1394,6 +1561,7 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                                 .child(
                                                     div()
                                                         .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
                                                         .text_color(theme.accent_teal)
                                                         .child(tr.slogan()),
                                                 ),
@@ -1401,14 +1569,35 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 )
                                 .child(
                                     div()
-                                        .px_2p5()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(theme.accent_teal_soft)
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.accent_teal)
-                                        .child("GNU GPL-3.0"),
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .px_2p5()
+                                                .py_1()
+                                                .rounded_md()
+                                                .bg(theme.bg_card)
+                                                .border_1()
+                                                .border_color(theme.border)
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(theme.text_secondary)
+                                                .child("Rust + GPUI 0.3"),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_2p5()
+                                                .py_1()
+                                                .rounded_md()
+                                                .bg(theme.accent_teal_soft)
+                                                .border_1()
+                                                .border_color(theme.accent_teal)
+                                                .text_xs()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(theme.accent_teal)
+                                                .child("GNU GPL-3.0"),
+                                        ),
                                 ),
                         )
                         .child(
@@ -1430,7 +1619,8 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 .children(
                                     [
                                         ("Engine", "Rust Double-Buffered Pipeline • NTFS Pre-Alloc • SSD/HDD Auto-Tune"),
-                                        ("Renderer", "GPUI 0.3 Native GPU (DirectX / Metal / Vulkan)"),
+                                        ("Disk Tools", "GUIFormat FAT32 (>32 GB–2 TB) • Physical FATSorter • Parallel FastDelete"),
+                                        ("Renderer", "GPUI 0.3 Native GPU (DirectX / Metal / Vulkan) + ZSNES Ripple Canvas"),
                                         ("Verification", "BLAKE3 • xxHash3 • SHA-256 (on-the-fly source + destination readback)"),
                                         ("Explorer Icons", "Papirus Yellow Icon Theme (GPL-3.0)"),
                                         ("Portable Config", &app.config_path.display().to_string()),
@@ -1442,7 +1632,7 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                             .gap_2()
                                             .child(
                                                 div()
-                                                    .w(px(110.0))
+                                                    .w(px(112.0))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(theme.text_muted)
                                                     .child(k),
