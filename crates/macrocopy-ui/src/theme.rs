@@ -1,10 +1,11 @@
 //! Visual themes blending Windows XP / 95 vibrant titlebars with Severance (Lumon MDR) palettes.
 
-use gpui::{Hsla, Rgba, rgb, rgba};
+use gpui::{Background, Hsla, Rgba, linear_color_stop, linear_gradient, rgb, rgba};
 use macrocopy_core::job::ThemeMode;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
+    pub mode: ThemeMode,
     pub bg_app: Rgba,
     pub bg_panel: Rgba,
     pub bg_card: Rgba,
@@ -46,6 +47,7 @@ impl Theme {
     pub fn from_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::LumonDark => Self {
+                mode,
                 bg_app: rgb(0x09131c),
                 bg_panel: rgb(0x0e1d2a),
                 bg_card: rgb(0x132636),
@@ -80,6 +82,7 @@ impl Theme {
                 chart_grid: rgba(0x64b5c420).into(),
             },
             ThemeMode::XpDaylight => Self {
+                mode,
                 bg_app: rgb(0xeaf1f8),
                 bg_panel: rgb(0xf4f8fc),
                 bg_card: rgb(0xffffff),
@@ -115,6 +118,7 @@ impl Theme {
                 chart_grid: rgba(0x0f253718).into(),
             },
             ThemeMode::MdrTerminal => Self {
+                mode,
                 bg_app: rgb(0x040d11),
                 bg_panel: rgb(0x07171e),
                 bg_card: rgb(0x0a212b),
@@ -149,5 +153,119 @@ impl Theme {
                 chart_grid: rgba(0x52f2d824).into(),
             },
         }
+    }
+
+    // --- Early-2000s / Windows XP Glossy Bevel Gradient Helpers ---
+
+    /// Subtle metallic/glass vertical sheen for the WinRAR-style main icon toolbar.
+    pub fn toolbar_bg(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0x1b364d).into(), rgb(0x0d1c29).into()),
+            ThemeMode::XpDaylight => (rgb(0xf7fbff).into(), rgb(0xd7e6f7).into()),
+            ThemeMode::MdrTerminal => (rgb(0x0f2f3c).into(), rgb(0x06151c).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// Glossy 2000s vertical gradient for highlighted / active tabs, mode buttons & toolbar tiles.
+    pub fn grad_active_pill(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgba(0x38ebd444).into(), rgba(0x12787a38).into()),
+            ThemeMode::XpDaylight => (rgb(0xe8f4ff).into(), rgb(0xb4d9fb).into()),
+            ThemeMode::MdrTerminal => (rgba(0x5ef8e044).into(), rgba(0x0f6e6638).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// Glossy primary teal CTA gradient (`Set Target`, `Add Selected`, `Sort FAT32`, `Close`).
+    pub fn grad_teal(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0x5ef0dc).into(), rgb(0x19a998).into()),
+            ThemeMode::XpDaylight => (rgb(0x1db8a8).into(), rgb(0x0a776d).into()),
+            ThemeMode::MdrTerminal => (rgb(0x7effea).into(), rgb(0x28c7b0).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// Classic Windows XP glossy emerald green gradient (`Start` button).
+    pub fn grad_green(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0x5eeea8).into(), rgb(0x1ca36a).into()),
+            ThemeMode::XpDaylight => (rgb(0x32c46c).into(), rgb(0x128441).into()),
+            ThemeMode::MdrTerminal => (rgb(0x74f9a4).into(), rgb(0x22b35e).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// Glossy warm amber-gold gradient (`Pause`, `Retry Failed`, `Overwrite`).
+    pub fn grad_amber(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0xfdc448).into(), rgb(0xd47d07).into()),
+            ThemeMode::XpDaylight => (rgb(0xf6b332).into(), rgb(0xc26804).into()),
+            ThemeMode::MdrTerminal => (rgb(0xfed154).into(), rgb(0xd9870a).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// Glossy crimson gradient (`Stop`, `Permanently Delete`, `Erase & Format`).
+    pub fn grad_red(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0xfb8585).into(), rgb(0xc93636).into()),
+            ThemeMode::XpDaylight => (rgb(0xef5350).into(), rgb(0xb71c1c).into()),
+            ThemeMode::MdrTerminal => (rgb(0xff8ca0).into(), rgb(0xc92c49).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// Glossy royal blue gradient (`Auto-Rename`).
+    pub fn grad_blue(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0x6cd1ff).into(), rgb(0x168bc7).into()),
+            ThemeMode::XpDaylight => (rgb(0x379df0).into(), rgb(0x0b63b8).into()),
+            ThemeMode::MdrTerminal => (rgb(0x84c0ff).into(), rgb(0x2874d6).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
+    }
+
+    /// High-contrast glossy inverted selection bar for selected drives & highlighted rows.
+    pub fn grad_selected_row(&self) -> Background {
+        let (top, bot): (Hsla, Hsla) = match self.mode {
+            ThemeMode::LumonDark => (rgb(0x4be6d1).into(), rgb(0x1db3a1).into()),
+            ThemeMode::XpDaylight => (rgb(0x3082f6).into(), rgb(0x0d54be).into()),
+            ThemeMode::MdrTerminal => (rgb(0x6ffae2).into(), rgb(0x27c9b0).into()),
+        };
+        linear_gradient(
+            180.0,
+            linear_color_stop(top, 0.0),
+            linear_color_stop(bot, 1.0),
+        )
     }
 }

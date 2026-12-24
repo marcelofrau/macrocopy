@@ -39,10 +39,16 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                     .py_1p5()
                     .rounded_md()
                     .cursor_pointer()
-                    .bg(if active {
-                        theme.accent_teal_soft
-                    } else {
-                        theme.bg_app
+                    .when(active, |el| {
+                        el.bg(theme.grad_active_pill())
+                            .border_1()
+                            .border_color(theme.accent_teal)
+                    })
+                    .when(!active, |el| {
+                        el.bg(theme.bg_app)
+                            .border_1()
+                            .border_color(gpui::rgba(0x00000000))
+                            .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
                     })
                     .text_xs()
                     .font_weight(if active {
@@ -57,7 +63,6 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                     } else {
                         theme.text_muted
                     })
-                    .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.queue_filter = f;
                         cx.notify();
@@ -125,10 +130,14 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                             .py_1p5()
                             .rounded_md()
                             .cursor_pointer()
-                            .bg(theme.accent_amber)
+                            .bg(theme.grad_amber())
+                            .border_1()
+                            .border_color(theme.accent_amber)
+                            .shadow_sm()
                             .text_xs()
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.bg_app)
+                            .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.retry_failed_items(None, cx);
                             }))

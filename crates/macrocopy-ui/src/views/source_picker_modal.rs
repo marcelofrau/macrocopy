@@ -684,11 +684,14 @@ pub fn render_source_picker_modal(
                                         .py_2()
                                         .rounded_md()
                                         .cursor_pointer()
-                                        .bg(theme.accent_teal)
+                                        .bg(theme.grad_teal())
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
+                                        .shadow_sm()
                                         .text_sm()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme.bg_app)
-                                        .hover(|s| s.opacity(0.9))
+                                        .hover(|s| s.opacity(0.92))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             if this.source_picker_for_delete {
                                                 this.add_selected_for_delete(cx);

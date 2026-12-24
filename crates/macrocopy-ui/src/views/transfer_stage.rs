@@ -275,16 +275,16 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .py_2()
                         .rounded_md()
                         .cursor_pointer()
-                        .bg(if selected {
-                            theme.accent_teal_soft
-                        } else {
-                            theme.bg_card
+                        .when(selected, |el| {
+                            el.bg(theme.grad_active_pill())
+                                .border_1()
+                                .border_color(theme.accent_teal)
                         })
-                        .border_1()
-                        .border_color(if selected {
-                            theme.accent_teal
-                        } else {
-                            theme.border
+                        .when(!selected, |el| {
+                            el.bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .hover(|s| s.bg(theme.bg_hover))
                         })
                         .text_sm()
                         .font_weight(if selected {
@@ -297,7 +297,6 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         } else {
                             theme.text_primary
                         })
-                        .hover(|s| s.bg(theme.bg_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_mode(mode, cx);
                         }))
@@ -317,11 +316,14 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             .py_2()
                             .rounded_md()
                             .cursor_pointer()
-                            .bg(theme.accent_green)
+                            .bg(theme.grad_green())
+                            .border_1()
+                            .border_color(theme.accent_green)
+                            .shadow_sm()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.bg_app)
-                            .hover(|s| s.opacity(0.9))
+                            .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.start_full_queue(cx);
                             }))
@@ -340,11 +342,14 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             .py_2()
                             .rounded_md()
                             .cursor_pointer()
-                            .bg(theme.accent_amber)
+                            .bg(theme.grad_amber())
+                            .border_1()
+                            .border_color(theme.accent_amber)
+                            .shadow_sm()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.bg_app)
-                            .hover(|s| s.opacity(0.9))
+                            .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_pause(cx);
                             }))
@@ -361,11 +366,14 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             .py_2()
                             .rounded_md()
                             .cursor_pointer()
-                            .bg(theme.accent_red)
+                            .bg(theme.grad_red())
+                            .border_1()
+                            .border_color(theme.accent_red)
+                            .shadow_sm()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
-                            .text_color(theme.bg_app)
-                            .hover(|s| s.opacity(0.9))
+                            .text_color(theme.titlebar_text)
+                            .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.cancel_transfer(cx);
                             }))

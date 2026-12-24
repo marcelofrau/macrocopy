@@ -251,13 +251,13 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .py_1p5()
                         .rounded_md()
                         .cursor_pointer()
-                        .bg(theme.accent_teal_soft)
+                        .bg(theme.grad_active_pill())
                         .border_1()
                         .border_color(theme.accent_teal)
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .text_color(theme.accent_teal)
-                        .hover(|s| s.bg(theme.accent_teal).text_color(theme.bg_app))
+                        .hover(|s| s.bg(theme.grad_teal()).text_color(theme.bg_app))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.create_new_job(cx);
                         }))

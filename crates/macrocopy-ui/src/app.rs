@@ -2196,76 +2196,129 @@ impl Render for MacrocopyApp {
                     }),
             );
 
-        // Top-Level App Section Switcher Bar (File Transfer | FastDelete | Disk Formatter | FATSorter)
+        // WinRAR / Early-2000s Big Square-Icon Workspace Toolbar (controls active workbench below)
+        let active_section_desc = match self.active_section {
+            AppSection::Transfer => "Copy • Move • One-Way Sync • Hash Verify",
+            AppSection::FastDelete => "Multi-Threaded Parallel Shredder",
+            AppSection::Formatter => "GUIFormat FAT32 (>32 GB–2 TB) • exFAT • NTFS",
+            AppSection::FatSorter => "Physical FAT32 Directory Table Sorter",
+        };
+
         let section_bar = div()
             .flex()
             .items_center()
+            .justify_between()
             .w_full()
-            .h(px(42.0))
+            .h(px(72.0))
             .px_3()
-            .gap_1p5()
-            .bg(theme.bg_elevated)
+            .bg(theme.toolbar_bg())
             .border_b_1()
             .border_color(theme.border)
-            .children(AppSection::all().iter().enumerate().map(|(i, &sec)| {
-                let active = self.active_section == sec;
+            .child(
                 div()
-                    .id(("app-sec", i))
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(34.0))
-                    .px_4()
-                    .rounded_t_md()
-                    .cursor_pointer()
-                    .bg(if active {
-                        theme.bg_panel
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .border_b_2()
-                    .border_color(if active {
-                        theme.accent_teal
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .text_sm()
-                    .font_weight(if active {
-                        FontWeight::BOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .text_color(if active {
-                        theme.text_primary
-                    } else {
-                        theme.text_secondary
-                    })
-                    .hover(|s| {
-                        s.bg(if active {
-                            theme.bg_panel
-                        } else {
-                            theme.bg_hover
-                        })
-                        .text_color(theme.text_primary)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active_section = sec;
-                        if matches!(sec, AppSection::Formatter | AppSection::FatSorter) {
-                            this.volumes = list_volumes();
-                        }
-                        cx.notify();
-                    }))
-                    .child(icon_img(sec.icon(), 18.0))
-                    .child(sec.label(tr))
-            }));
+                    .items_end()
+                    .h_full()
+                    .gap_1p5()
+                    .pb_1()
+                    .pt_1p5()
+                    .children(AppSection::all().iter().enumerate().map(|(i, &sec)| {
+                        let active = self.active_section == sec;
+                        let show_sep = i == 1;
+                        div()
+                            .flex()
+                            .items_center()
+                            .h_full()
+                            .gap_1p5()
+                            .when(show_sep, |el| {
+                                el.child(div().w(px(1.0)).h(px(44.0)).mx_1().bg(theme.border))
+                            })
+                            .child(
+                                div()
+                                    .id(("app-sec", i))
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .justify_center()
+                                    .min_w(px(108.0))
+                                    .h_full()
+                                    .px_3()
+                                    .gap_1()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .when(active, |el| {
+                                        el.bg(theme.grad_active_pill())
+                                            .border_1()
+                                            .border_color(theme.accent_teal)
+                                            .shadow_sm()
+                                    })
+                                    .when(!active, |el| {
+                                        el.border_1().border_color(rgba(0x00000000)).hover(|s| {
+                                            s.bg(theme.bg_hover)
+                                                .border_color(theme.border)
+                                                .text_color(theme.text_primary)
+                                        })
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.active_section = sec;
+                                        if matches!(
+                                            sec,
+                                            AppSection::Formatter | AppSection::FatSorter
+                                        ) {
+                                            this.reload_volumes(cx);
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(icon_img(sec.icon(), 30.0))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(if active {
+                                                FontWeight::BOLD
+                                            } else {
+                                                FontWeight::SEMIBOLD
+                                            })
+                                            .text_color(if active {
+                                                theme.text_primary
+                                            } else {
+                                                theme.text_secondary
+                                            })
+                                            .whitespace_nowrap()
+                                            .child(sec.label(tr)),
+                                    ),
+                            )
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .justify_center()
+                    .pr_2()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.accent_teal)
+                            .child(self.active_section.label(tr)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_muted)
+                            .child(active_section_desc),
+                    ),
+            );
 
         let tab_bar = div()
             .flex()
             .items_center()
             .w_full()
-            .h(px(38.0))
-            .px_4()
-            .gap_6()
+            .h(px(40.0))
+            .px_3()
+            .gap_1p5()
             .bg(theme.bg_panel)
             .border_b_1()
             .border_color(theme.border)
@@ -2275,13 +2328,19 @@ impl Render for MacrocopyApp {
                     .id(("main-tab", i))
                     .flex()
                     .items_center()
-                    .h_full()
+                    .h(px(32.0))
+                    .px_3p5()
+                    .rounded_md()
                     .cursor_pointer()
-                    .border_b_2()
-                    .border_color(if active {
-                        theme.accent_teal
-                    } else {
-                        theme.bg_panel
+                    .when(active, |el| {
+                        el.bg(theme.grad_active_pill())
+                            .border_1()
+                            .border_color(theme.accent_teal)
+                    })
+                    .when(!active, |el| {
+                        el.border_1()
+                            .border_color(rgba(0x00000000))
+                            .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
                     })
                     .text_sm()
                     .font_weight(if active {
@@ -2294,7 +2353,6 @@ impl Render for MacrocopyApp {
                     } else {
                         theme.text_muted
                     })
-                    .hover(|s| s.text_color(theme.text_primary))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active_tab = tab;
                         cx.notify();

@@ -93,21 +93,22 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                         .py_2()
                         .gap_1p5()
                         .cursor_pointer()
-                        .bg(row_bg)
-                        .border_b_1()
-                        .border_color(if selected {
-                            theme.sel_fill
-                        } else {
-                            theme.border
+                        .when(selected, |el| {
+                            el.bg(theme.grad_selected_row())
+                                .border_b_1()
+                                .border_color(theme.sel_fill)
                         })
-                        .hover(|s| {
-                            s.bg(if !is_safe {
-                                theme.bg_panel
-                            } else if selected {
-                                theme.sel_fill
-                            } else {
-                                theme.bg_hover
-                            })
+                        .when(!selected, |el| {
+                            el.bg(row_bg)
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .hover(|s| {
+                                    s.bg(if !is_safe {
+                                        theme.bg_panel
+                                    } else {
+                                        theme.bg_hover
+                                    })
+                                })
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if is_safe {
@@ -521,10 +522,14 @@ pub fn render_fast_delete_workspace(
                                     .py_2()
                                     .rounded_md()
                                     .cursor_pointer()
-                                    .bg(theme.accent_red)
+                                    .bg(theme.grad_red())
+                                    .border_1()
+                                    .border_color(theme.accent_red)
+                                    .shadow_sm()
                                     .text_sm()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.titlebar_text)
+                                    .hover(|s| s.opacity(0.92))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.run_fast_delete(cx);
                                     }))
@@ -768,16 +773,16 @@ pub fn render_formatter_workspace(
                                 .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(if active {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
+                                .when(active, |el| {
+                                    el.bg(theme.grad_active_pill())
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
                                 })
-                                .border_1()
-                                .border_color(if active {
-                                    theme.accent_teal
-                                } else {
-                                    theme.border
+                                .when(!active, |el| {
+                                    el.bg(theme.bg_panel)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .hover(|s| s.bg(theme.bg_hover))
                                 })
                                 .text_sm()
                                 .font_weight(if active {
@@ -813,16 +818,16 @@ pub fn render_formatter_workspace(
                                 .py_1p5()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(if active {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
+                                .when(active, |el| {
+                                    el.bg(theme.grad_active_pill())
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
                                 })
-                                .border_1()
-                                .border_color(if active {
-                                    theme.accent_teal
-                                } else {
-                                    theme.border
+                                .when(!active, |el| {
+                                    el.bg(theme.bg_panel)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .hover(|s| s.bg(theme.bg_hover))
                                 })
                                 .text_xs()
                                 .text_color(if active {
@@ -985,10 +990,14 @@ pub fn render_formatter_workspace(
                                             .py_2p5()
                                             .rounded_md()
                                             .cursor_pointer()
-                                            .bg(theme.accent_red)
+                                            .bg(theme.grad_red())
+                                            .border_1()
+                                            .border_color(theme.accent_red)
+                                            .shadow_sm()
                                             .text_sm()
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(theme.titlebar_text)
+                                            .hover(|s| s.opacity(0.92))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.run_format_volume(cx);
                                             }))
@@ -1132,16 +1141,16 @@ pub fn render_fatsorter_workspace(
                                 .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(if active {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
+                                .when(active, |el| {
+                                    el.bg(theme.grad_active_pill())
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
                                 })
-                                .border_1()
-                                .border_color(if active {
-                                    theme.accent_teal
-                                } else {
-                                    theme.border
+                                .when(!active, |el| {
+                                    el.bg(theme.bg_panel)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .hover(|s| s.bg(theme.bg_hover))
                                 })
                                 .text_sm()
                                 .font_weight(if active {
@@ -1299,11 +1308,14 @@ pub fn render_fatsorter_workspace(
                                 .py_2p5()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(theme.accent_teal)
+                                .bg(theme.grad_teal())
+                                .border_1()
+                                .border_color(theme.accent_teal)
+                                .shadow_sm()
                                 .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
-                                .hover(|s| s.opacity(0.9))
+                                .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_fatsort(false, cx);
                                 }))

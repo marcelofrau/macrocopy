@@ -364,11 +364,14 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                                 .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(theme.accent_teal)
+                                .bg(theme.grad_teal())
+                                .border_1()
+                                .border_color(theme.accent_teal)
+                                .shadow_sm()
                                 .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
-                                .hover(|s| s.opacity(0.9))
+                                .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))

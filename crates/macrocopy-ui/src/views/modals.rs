@@ -236,10 +236,14 @@ pub fn render_conflict_modal(
                                 .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(theme.accent_blue)
+                                .bg(theme.grad_blue())
+                                .border_1()
+                                .border_color(theme.accent_blue)
+                                .shadow_sm()
                                 .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
+                                .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Rename, cx);
                                 }))
@@ -256,10 +260,14 @@ pub fn render_conflict_modal(
                                 .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(theme.accent_amber)
+                                .bg(theme.grad_amber())
+                                .border_1()
+                                .border_color(theme.accent_amber)
+                                .shadow_sm()
                                 .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
+                                .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.resolve_active_conflict(ConflictDecision::Overwrite, cx);
                                 }))
@@ -870,11 +878,14 @@ pub fn render_target_picker_modal(
                                         .py_2()
                                         .rounded_md()
                                         .cursor_pointer()
-                                        .bg(theme.accent_teal)
+                                        .bg(theme.grad_teal())
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
+                                        .shadow_sm()
                                         .text_sm()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme.bg_app)
-                                        .hover(|s| s.opacity(0.9))
+                                        .hover(|s| s.opacity(0.92))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.confirm_target_picker(cx);
                                         }))
@@ -1386,11 +1397,14 @@ pub fn render_global_settings_modal(
                                 .py_2()
                                 .rounded_md()
                                 .cursor_pointer()
-                                .bg(theme.accent_teal)
+                                .bg(theme.grad_teal())
+                                .border_1()
+                                .border_color(theme.accent_teal)
+                                .shadow_sm()
                                 .text_sm()
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme.bg_app)
-                                .hover(|s| s.opacity(0.9))
+                                .hover(|s| s.opacity(0.92))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.show_global_settings = false;
@@ -1743,11 +1757,14 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                         .py_2()
                                         .rounded_md()
                                         .cursor_pointer()
-                                        .bg(theme.accent_teal)
+                                        .bg(theme.grad_teal())
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
+                                        .shadow_sm()
                                         .text_sm()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme.bg_app)
-                                        .hover(|s| s.opacity(0.9))
+                                        .hover(|s| s.opacity(0.92))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.show_about = false;
