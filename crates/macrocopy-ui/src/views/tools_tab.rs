@@ -16,104 +16,95 @@ use macrocopy_core::formatter::{
 use macrocopy_core::telemetry::format_bytes;
 use std::time::Duration;
 
-/// Clean full-height Drive List Table shared by Disk Formatter and FATSorter (zero ugly cards).
+/// Clean full-height scrollable Drive List Table shared by Disk Formatter and FATSorter.
 fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
     let vol_count = app.volumes.len();
 
-    div()
-        .flex()
-        .flex_col()
-        .w(px(330.0))
-        .flex_shrink_0()
-        .h_full()
-        .bg(theme.bg_panel)
-        .border_r_1()
-        .border_color(theme.border)
-        .overflow_hidden()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .h(px(34.0))
-                .px_3()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(theme.text_muted)
-                        .child(format!("STORAGE VOLUMES ({vol_count})")),
-                )
-                .child(
-                    div()
-                        .id("tools-refresh-vols")
-                        .p_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme.bg_hover))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.volumes = macrocopy_core::browser::list_volumes();
-                            cx.notify();
-                        }))
-                        .child(icon_img("retry", 14.0)),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_hidden()
-                .children(app.volumes.iter().enumerate().map(|(i, vol)| {
-                    let is_safe = validate_format_target(&vol.path).is_ok();
-                    let selected = app.tool_volume.as_ref() == Some(&vol.path);
-                    let vpath = vol.path.clone();
+    let drive_list = uniform_list(
+        "tools-drive-list",
+        vol_count,
+        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+            let theme = this.theme();
+            let mut rows = Vec::with_capacity(range.len());
 
-                    let used_frac = match (vol.total_bytes, vol.free_bytes) {
-                        (Some(t), Some(f)) if t > 0 => {
-                            ((t.saturating_sub(f)) as f64 / t as f64).clamp(0.0, 1.0) as f32
-                        }
-                        _ => 0.0,
-                    };
-                    let cap_label = match (vol.free_bytes, vol.total_bytes) {
-                        (Some(f), Some(t)) => {
-                            format!("{} free / {}", format_bytes(f), format_bytes(t))
-                        }
-                        _ => "Mounted volume".to_string(),
-                    };
+            for i in range {
+                let Some(vol) = this.volumes.get(i) else {
+                    continue;
+                };
+                let is_safe = validate_format_target(&vol.path).is_ok();
+                let selected = this.tool_volume.as_ref() == Some(&vol.path);
+                let vpath = vol.path.clone();
 
+                let used_frac = match (vol.total_bytes, vol.free_bytes) {
+                    (Some(t), Some(f)) if t > 0 => {
+                        ((t.saturating_sub(f)) as f64 / t as f64).clamp(0.0, 1.0) as f32
+                    }
+                    _ => 0.0,
+                };
+                let cap_label = match (vol.free_bytes, vol.total_bytes) {
+                    (Some(f), Some(t)) => {
+                        format!("{} free / {}", format_bytes(f), format_bytes(t))
+                    }
+                    _ => "Mounted volume".to_string(),
+                };
+
+                let row_bg = if selected {
+                    theme.sel_fill
+                } else {
+                    theme.bg_panel
+                };
+                let title_col = if selected {
+                    theme.sel_text
+                } else if !is_safe {
+                    theme.text_muted
+                } else {
+                    theme.text_primary
+                };
+                let sub_col = if selected {
+                    theme.sel_muted
+                } else {
+                    theme.text_muted
+                };
+                let track_col = if selected {
+                    theme.sel_track
+                } else {
+                    theme.bg_app
+                };
+                let fill_col = if selected {
+                    theme.sel_text
+                } else if !is_safe {
+                    theme.text_muted
+                } else if used_frac > 0.9 {
+                    theme.accent_red
+                } else {
+                    theme.accent_teal
+                };
+
+                rows.push(
                     div()
                         .id(("drive-col-row", i))
                         .flex()
                         .flex_col()
+                        .justify_center()
                         .w_full()
-                        .px_3()
-                        .py_2p5()
+                        .h(px(74.0))
+                        .px_3p5()
+                        .py_2()
                         .gap_1p5()
                         .cursor_pointer()
-                        .bg(if selected {
-                            theme.bg_selected
-                        } else {
-                            theme.bg_panel
-                        })
+                        .bg(row_bg)
                         .border_b_1()
-                        .border_color(theme.border)
-                        .border_l_2()
                         .border_color(if selected {
-                            theme.accent_teal
+                            theme.sel_fill
                         } else {
-                            theme.bg_panel
+                            theme.border
                         })
                         .hover(|s| {
                             s.bg(if !is_safe {
                                 theme.bg_panel
                             } else if selected {
-                                theme.bg_selected
+                                theme.sel_fill
                             } else {
                                 theme.bg_hover
                             })
@@ -137,23 +128,35 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                                         .items_center()
                                         .gap_2()
                                         .min_w_0()
-                                        .child(icon_img("papirus:drive", 18.0))
+                                        .child(icon_img("papirus:drive", 20.0))
                                         .child(
                                             div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(if !is_safe {
-                                                    theme.text_muted
-                                                } else if selected {
-                                                    theme.text_primary
+                                                .text_sm()
+                                                .font_weight(if selected {
+                                                    FontWeight::BOLD
                                                 } else {
-                                                    theme.text_secondary
+                                                    FontWeight::SEMIBOLD
                                                 })
+                                                .text_color(title_col)
                                                 .overflow_hidden()
                                                 .whitespace_nowrap()
                                                 .child(vol.label.clone()),
                                         ),
                                 )
+                                .when(selected, |el| {
+                                    el.child(
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(theme.sel_text)
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.sel_fill)
+                                            .flex_shrink_0()
+                                            .child("ACTIVE"),
+                                    )
+                                })
                                 .when(!is_safe, |el| {
                                     el.child(
                                         div()
@@ -163,6 +166,7 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                                             .bg(theme.bg_app)
                                             .text_xs()
                                             .text_color(theme.text_muted)
+                                            .flex_shrink_0()
                                             .child("OS Locked"),
                                     )
                                 }),
@@ -170,25 +174,84 @@ fn render_drive_column(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> An
                         .child(
                             div()
                                 .w_full()
-                                .h(px(4.0))
+                                .h(px(5.0))
                                 .rounded_full()
-                                .bg(theme.bg_app)
+                                .bg(track_col)
                                 .overflow_hidden()
-                                .child(div().h_full().w(relative(used_frac)).bg(if !is_safe {
-                                    theme.text_muted
-                                } else if used_frac > 0.9 {
-                                    theme.accent_red
-                                } else {
-                                    theme.accent_teal
-                                })),
+                                .child(div().h_full().w(relative(used_frac)).bg(fill_col)),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(theme.text_muted)
+                                .font_weight(if selected {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .text_color(sub_col)
                                 .child(cap_label),
-                        )
-                })),
+                        ),
+                );
+            }
+            rows
+        }),
+    )
+    .size_full();
+
+    div()
+        .flex()
+        .flex_col()
+        .w(px(340.0))
+        .flex_shrink_0()
+        .h_full()
+        .bg(theme.bg_panel)
+        .border_r_1()
+        .border_color(theme.border)
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(40.0))
+                .px_3p5()
+                .border_b_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.text_muted)
+                        .child(format!("STORAGE VOLUMES ({vol_count})")),
+                )
+                .child(
+                    div()
+                        .id("tools-refresh-vols")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(28.0))
+                        .h(px(26.0))
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(theme.bg_card)
+                        .border_1()
+                        .border_color(theme.border)
+                        .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.volumes = macrocopy_core::browser::list_volumes();
+                            cx.notify();
+                        }))
+                        .child(icon_img("retry", 15.0)),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_hidden()
+                .child(drive_list),
         )
         .into_any_element()
 }

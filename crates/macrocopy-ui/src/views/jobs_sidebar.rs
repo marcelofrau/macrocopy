@@ -2,7 +2,9 @@
 
 use crate::app::MacrocopyApp;
 use crate::assets::icon_img;
-use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, relative};
+use gpui::{
+    AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, relative, uniform_list,
+};
 use macrocopy_core::planner::summarize_plan;
 use macrocopy_core::telemetry::{TransferPhase, format_bytes};
 
@@ -10,6 +12,207 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
     let theme = app.theme();
     let tr = app.tr();
     let job_count = app.jobs.len();
+
+    let jobs_list = uniform_list(
+        "jobs-sidebar-list",
+        job_count,
+        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+            let theme = this.theme();
+            let tr = this.tr();
+            let total_jobs = this.jobs.len();
+            let mut rows = Vec::with_capacity(range.len());
+
+            for idx in range {
+                let Some(job) = this.jobs.get(idx) else {
+                    continue;
+                };
+                let is_selected = idx == this.active_job_idx;
+                let is_running_this = this.running_job_id == Some(job.id);
+                let plan = summarize_plan(&job.queue);
+
+                let (phase, frac, files_label, bytes_label) = if is_running_this {
+                    (
+                        this.telemetry.phase,
+                        this.telemetry.overall_fraction(),
+                        format!(
+                            "{}/{} {}",
+                            this.telemetry.files_done,
+                            this.telemetry.files_total.max(plan.enabled_files),
+                            tr.files_word(),
+                        ),
+                        format_bytes(this.telemetry.bytes_total.max(plan.enabled_bytes)),
+                    )
+                } else {
+                    let f = if job.last_summary.is_some() && job.phase == TransferPhase::Completed {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    let fl = if plan.total_files == 0 {
+                        tr.no_files_added().to_string()
+                    } else {
+                        format!("{} {}", plan.enabled_files, tr.files_word())
+                    };
+                    (job.phase, f, fl, format_bytes(plan.enabled_bytes))
+                };
+
+                let bar_color = match phase {
+                    TransferPhase::Running => theme.accent_teal,
+                    TransferPhase::Verifying | TransferPhase::Completed => theme.accent_green,
+                    TransferPhase::Paused | TransferPhase::AwaitingConflict => theme.accent_amber,
+                    TransferPhase::CompletedWithErrors | TransferPhase::Cancelled => {
+                        theme.accent_red
+                    }
+                    _ => theme.border,
+                };
+
+                let target_short = job
+                    .destination
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| job.destination.display().to_string());
+
+                let mode_icon = match job.options.mode {
+                    macrocopy_core::job::TransferMode::Copy => "copy",
+                    macrocopy_core::job::TransferMode::Move => "move",
+                    _ => "sync",
+                };
+
+                let job_id = job.id;
+                let can_remove = total_jobs > 1 && !is_running_this;
+
+                rows.push(
+                    div()
+                        .id(("job-item", idx))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .w_full()
+                        .h(px(88.0))
+                        .px_3()
+                        .py_2()
+                        .gap_1p5()
+                        .cursor_pointer()
+                        .bg(if is_selected {
+                            theme.bg_selected
+                        } else {
+                            theme.bg_panel
+                        })
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .hover(|s| {
+                            s.bg(if is_selected {
+                                theme.bg_selected
+                            } else {
+                                theme.bg_hover
+                            })
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.select_job(idx, cx);
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .min_w_0()
+                                        .child(icon_img(mode_icon, 15.0))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(if is_selected {
+                                                    FontWeight::BOLD
+                                                } else {
+                                                    FontWeight::SEMIBOLD
+                                                })
+                                                .text_color(if is_selected {
+                                                    theme.accent_teal
+                                                } else {
+                                                    theme.text_primary
+                                                })
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .child(job.created_label.clone()),
+                                        ),
+                                )
+                                .when(can_remove, |el| {
+                                    el.child(
+                                        div()
+                                            .id(("rm-job", idx))
+                                            .px_1p5()
+                                            .rounded_sm()
+                                            .text_xs()
+                                            .text_color(theme.text_muted)
+                                            .hover(|s| s.text_color(theme.accent_red))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.remove_job(job_id, cx);
+                                            }))
+                                            .child("×"),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(4.0))
+                                .rounded_full()
+                                .bg(theme.bg_app)
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative(frac.clamp(0.0, 1.0)))
+                                        .bg(bar_color),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child(files_label)
+                                .child(bytes_label),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .child(SharedString::from(format!("→ {target_short}"))),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(if is_running_this {
+                                            theme.accent_teal
+                                        } else {
+                                            theme.text_muted
+                                        })
+                                        .child(tr.mode_label(job.options.mode)),
+                                ),
+                        ),
+                );
+            }
+            rows
+        }),
+    )
+    .size_full();
 
     div()
         .flex()
@@ -64,195 +267,11 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
         )
         .child(
             div()
-                .flex()
-                .flex_col()
                 .flex_1()
                 .min_h_0()
                 .w_full()
                 .overflow_hidden()
-                .children(app.jobs.iter().enumerate().map(|(idx, job)| {
-                    let is_selected = idx == app.active_job_idx;
-                    let is_running_this = app.running_job_id == Some(job.id);
-                    let plan = summarize_plan(&job.queue);
-
-                    let (phase, frac, files_label, bytes_label) = if is_running_this {
-                        (
-                            app.telemetry.phase,
-                            app.telemetry.overall_fraction(),
-                            format!(
-                                "{}/{} {}",
-                                app.telemetry.files_done,
-                                app.telemetry.files_total.max(plan.enabled_files),
-                                tr.files_word(),
-                            ),
-                            format_bytes(app.telemetry.bytes_total.max(plan.enabled_bytes)),
-                        )
-                    } else {
-                        let f = if job.last_summary.is_some()
-                            && job.phase == TransferPhase::Completed
-                        {
-                            1.0
-                        } else {
-                            0.0
-                        };
-                        let fl = if plan.total_files == 0 {
-                            tr.no_files_added().to_string()
-                        } else {
-                            format!("{} {}", plan.enabled_files, tr.files_word())
-                        };
-                        (job.phase, f, fl, format_bytes(plan.enabled_bytes))
-                    };
-
-                    let bar_color = match phase {
-                        TransferPhase::Running => theme.accent_teal,
-                        TransferPhase::Verifying | TransferPhase::Completed => theme.accent_green,
-                        TransferPhase::Paused | TransferPhase::AwaitingConflict => {
-                            theme.accent_amber
-                        }
-                        TransferPhase::CompletedWithErrors | TransferPhase::Cancelled => {
-                            theme.accent_red
-                        }
-                        _ => theme.border,
-                    };
-
-                    let target_short = job
-                        .destination
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| job.destination.display().to_string());
-
-                    let mode_icon = match job.options.mode {
-                        macrocopy_core::job::TransferMode::Copy => "copy",
-                        macrocopy_core::job::TransferMode::Move => "move",
-                        _ => "sync",
-                    };
-
-                    let job_id = job.id;
-                    let can_remove = job_count > 1 && !is_running_this;
-
-                    div()
-                        .id(("job-item", idx))
-                        .flex()
-                        .flex_col()
-                        .w_full()
-                        .px_3()
-                        .py_2p5()
-                        .gap_1p5()
-                        .cursor_pointer()
-                        .bg(if is_selected {
-                            theme.bg_selected
-                        } else {
-                            theme.bg_panel
-                        })
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .border_l_2()
-                        .border_color(if is_selected {
-                            theme.accent_teal
-                        } else {
-                            theme.bg_panel
-                        })
-                        .hover(|s| {
-                            s.bg(if is_selected {
-                                theme.bg_selected
-                            } else {
-                                theme.bg_hover
-                            })
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.select_job(idx, cx);
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .min_w_0()
-                                        .child(icon_img(mode_icon, 14.0))
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(theme.text_primary)
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                .child(job.created_label.clone()),
-                                        ),
-                                )
-                                .when(can_remove, |el| {
-                                    el.child(
-                                        div()
-                                            .id(("rm-job", idx))
-                                            .px_1()
-                                            .rounded_sm()
-                                            .text_xs()
-                                            .text_color(theme.text_muted)
-                                            .hover(|s| s.text_color(theme.accent_red))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_job(job_id, cx);
-                                            }))
-                                            .child("×"),
-                                    )
-                                }),
-                        )
-                        .child(
-                            // Thin progress hairline
-                            div()
-                                .w_full()
-                                .h(px(4.0))
-                                .rounded_full()
-                                .bg(theme.bg_app)
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(relative(frac.clamp(0.0, 1.0)))
-                                        .bg(bar_color),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .text_xs()
-                                .text_color(theme.text_secondary)
-                                .child(files_label)
-                                .child(bytes_label),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .text_xs()
-                                .text_color(theme.text_muted)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .child(SharedString::from(format!("→ {target_short}"))),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(if is_running_this {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.text_muted
-                                        })
-                                        .child(tr.mode_label(job.options.mode)),
-                                ),
-                        )
-                })),
+                .child(jobs_list),
         )
         .into_any_element()
 }

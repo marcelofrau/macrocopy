@@ -303,6 +303,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
     let tr = app.tr();
 
     div()
+        .id("target-tab-scroll")
         .flex()
         .flex_col()
         .flex_1()
@@ -311,7 +312,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
         .bg(theme.bg_app)
         .p_4()
         .gap_5()
-        .overflow_hidden()
+        .overflow_y_scroll()
         .child(
             div()
                 .flex()
@@ -549,13 +550,14 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
     };
 
     div()
+        .id("options-tab-scroll")
         .flex()
         .flex_col()
         .flex_1()
         .min_h_0()
         .w_full()
         .bg(theme.bg_app)
-        .overflow_hidden()
+        .overflow_y_scroll()
         .child(row_section(
             "Conflict Handling",
             div()
