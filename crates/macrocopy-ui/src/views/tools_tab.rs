@@ -5,6 +5,7 @@
 
 use crate::app::MacrocopyApp;
 use crate::assets::{icon_img, papirus_file_icon};
+use crate::widgets::anim::{animate_gentle_float, animate_pulse_glow};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, SharedString,
     bounce, div, ease_in_out, prelude::*, px, relative, uniform_list,
@@ -293,7 +294,29 @@ pub fn render_fast_delete_workspace(
                     this.open_source_picker_for_delete(cx);
                 }
             }))
-            .child(icon_img("fast-delete", 44.0))
+            .child(animate_gentle_float(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(76.0))
+                    .h(px(76.0))
+                    .rounded_full()
+                    .bg(gpui::rgba(0xf8717122))
+                    .border_1()
+                    .border_color(theme.accent_red)
+                    .child(animate_pulse_glow(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon_img("fast-delete", 44.0)),
+                        "fd-empty-glow",
+                        2200,
+                        0.82,
+                    )),
+                "fd-empty-float",
+            ))
             .child(
                 div()
                     .text_sm()
@@ -512,7 +535,7 @@ pub fn render_fast_delete_workspace(
                                     .child(icon_img("close", 22.0))
                                     .child("Cancel"),
                             )
-                            .child(
+                            .child(animate_pulse_glow(
                                 div()
                                     .id("fd-confirm-exec")
                                     .flex()
@@ -535,7 +558,10 @@ pub fn render_fast_delete_workspace(
                                     }))
                                     .child(icon_img("fast-delete", 24.0))
                                     .child(format!("Permanently Delete ({count})")),
-                            )
+                                "fd-armed-pulse",
+                                850,
+                                0.78,
+                            ))
                         }),
                 ),
         )
@@ -980,7 +1006,7 @@ pub fn render_formatter_workspace(
                                             .child(icon_img("close", 22.0))
                                             .child("Cancel"),
                                     )
-                                    .child(
+                                    .child(animate_pulse_glow(
                                         div()
                                             .id("fmt-ws-exec")
                                             .flex()
@@ -1005,7 +1031,10 @@ pub fn render_formatter_workspace(
                                             .child(SharedString::from(format!(
                                                 "Erase & Format {vol_title}"
                                             ))),
-                                    )
+                                        "fmt-armed-pulse",
+                                        850,
+                                        0.78,
+                                    ))
                                 }),
                         ),
                 )

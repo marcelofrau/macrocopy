@@ -541,8 +541,45 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                     )
                     .child(
                         div()
-                            .text_color(theme.text_muted)
-                            .child(format!("{:.1}%", overall_pct * 100.0)),
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(active_stream, |el| {
+                                el.child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(theme.accent_teal_soft)
+                                        .border_1()
+                                        .border_color(theme.border_accent)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(if app.telemetry.active_is_verifying {
+                                            theme.accent_green
+                                        } else {
+                                            theme.accent_teal
+                                        })
+                                        .child(if app.telemetry.active_is_verifying {
+                                            "MDR • VERIFY"
+                                        } else {
+                                            "MDR • 04•71•88"
+                                        })
+                                        .with_animation(
+                                            "mdr-stream-chip",
+                                            Animation::new(Duration::from_millis(1200))
+                                                .repeat()
+                                                .with_easing(bounce(ease_in_out)),
+                                            |chip, d| chip.opacity(0.60 + d * 0.40),
+                                        ),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_muted)
+                                    .child(format!("{:.1}%", overall_pct * 100.0)),
+                            ),
                     ),
             )
         });

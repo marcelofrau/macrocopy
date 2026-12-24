@@ -7,6 +7,7 @@ use crate::views::{
     jobs_sidebar, modals, queue_panel, source_picker_modal, tabs, tools_tab, transfer_stage,
 };
 use crate::widgets::about_demo::AboutDemoState;
+use crate::widgets::anim::{animate_pulse_glow, animate_view_enter};
 
 use gpui::{
     Context, ExternalPaths, FocusHandle, FontWeight, KeyDownEvent, SharedString, Window,
@@ -244,11 +245,18 @@ pub struct MacrocopyApp {
 
     // Popups & Modals
     pub show_about: bool,
+    pub closing_about: bool,
     pub about_demo: AboutDemoState,
     about_anim_running: bool,
     pub show_global_settings: bool,
+    pub closing_global_settings: bool,
     pub show_source_picker: bool,
+    pub closing_source_picker: bool,
     pub show_target_picker: bool,
+    pub closing_target_picker: bool,
+    pub modal_seq: u64,
+    pub section_seq: u64,
+    pub tab_seq: u64,
     pub target_picker_input: String,
     pub target_picker_focus: FocusHandle,
     pub target_picker_error: Option<String>,
@@ -365,11 +373,18 @@ impl MacrocopyApp {
             status_banner: Some(Tr(language).slogan().to_string()),
             activity_log: Vec::new(),
             show_about: false,
+            closing_about: false,
             about_demo: AboutDemoState::new(),
             about_anim_running: false,
             show_global_settings: false,
+            closing_global_settings: false,
             show_source_picker: false,
+            closing_source_picker: false,
             show_target_picker: false,
+            closing_target_picker: false,
+            modal_seq: 1,
+            section_seq: 1,
+            tab_seq: 1,
             target_picker_input: String::new(),
             target_picker_focus: cx.focus_handle(),
             target_picker_error: None,
@@ -523,38 +538,102 @@ impl MacrocopyApp {
     }
 
     pub fn toggle_about(&mut self, cx: &mut Context<Self>) {
-        self.show_about = !self.show_about;
+        if self.show_about && !self.closing_about {
+            self.close_about(cx);
+            return;
+        }
+        self.modal_seq = self.modal_seq.wrapping_add(1);
+        self.show_about = true;
+        self.closing_about = false;
         self.show_global_settings = false;
+        self.closing_global_settings = false;
         self.show_source_picker = false;
+        self.closing_source_picker = false;
         self.show_target_picker = false;
-        if self.show_about {
-            self.about_demo.splash_uv(0.50, 0.50, 5.0, 3);
-            self.about_demo.splash_uv(0.72, 0.42, 3.6, 2);
-            if !self.about_anim_running {
-                self.about_anim_running = true;
-                cx.spawn(async move |this, cx| {
-                    loop {
-                        smol::Timer::after(Duration::from_millis(24)).await;
-                        let keep_going = this
-                            .update(cx, |app, cx| {
-                                if !app.show_about {
-                                    app.about_anim_running = false;
-                                    return false;
-                                }
-                                app.about_demo.tick();
-                                cx.notify();
-                                true
-                            })
-                            .unwrap_or(false);
-                        if !keep_going {
-                            break;
-                        }
+        self.closing_target_picker = false;
+        self.about_demo.splash_uv(0.50, 0.50, 5.0, 3);
+        self.about_demo.splash_uv(0.72, 0.42, 3.6, 2);
+        if !self.about_anim_running {
+            self.about_anim_running = true;
+            cx.spawn(async move |this, cx| {
+                loop {
+                    smol::Timer::after(Duration::from_millis(24)).await;
+                    let keep_going = this
+                        .update(cx, |app, cx| {
+                            if !app.show_about {
+                                app.about_anim_running = false;
+                                return false;
+                            }
+                            app.about_demo.tick();
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !keep_going {
+                        break;
                     }
-                })
-                .detach();
-            }
+                }
+            })
+            .detach();
         }
         cx.notify();
+    }
+
+    pub fn close_about(&mut self, cx: &mut Context<Self>) {
+        if !self.show_about || self.closing_about {
+            return;
+        }
+        self.closing_about = true;
+        let seq = self.modal_seq;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            smol::Timer::after(Duration::from_millis(145)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.closing_about && app.modal_seq == seq {
+                    app.show_about = false;
+                    app.closing_about = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn toggle_global_settings(&mut self, cx: &mut Context<Self>) {
+        if self.show_global_settings && !self.closing_global_settings {
+            self.close_global_settings(cx);
+            return;
+        }
+        self.modal_seq = self.modal_seq.wrapping_add(1);
+        self.show_global_settings = true;
+        self.closing_global_settings = false;
+        self.show_about = false;
+        self.closing_about = false;
+        self.show_source_picker = false;
+        self.closing_source_picker = false;
+        self.show_target_picker = false;
+        self.closing_target_picker = false;
+        cx.notify();
+    }
+
+    pub fn close_global_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.show_global_settings || self.closing_global_settings {
+            return;
+        }
+        self.closing_global_settings = true;
+        let seq = self.modal_seq;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            smol::Timer::after(Duration::from_millis(145)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.closing_global_settings && app.modal_seq == seq {
+                    app.show_global_settings = false;
+                    app.closing_global_settings = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
@@ -879,21 +958,31 @@ impl MacrocopyApp {
 
     pub fn open_source_picker(&mut self, cx: &mut Context<Self>) {
         self.refresh_browser();
+        self.modal_seq = self.modal_seq.wrapping_add(1);
         self.source_picker_for_delete = false;
         self.show_source_picker = true;
+        self.closing_source_picker = false;
         self.show_target_picker = false;
+        self.closing_target_picker = false;
         self.show_global_settings = false;
+        self.closing_global_settings = false;
         self.show_about = false;
+        self.closing_about = false;
         cx.notify();
     }
 
     pub fn open_source_picker_for_delete(&mut self, cx: &mut Context<Self>) {
         self.refresh_browser();
+        self.modal_seq = self.modal_seq.wrapping_add(1);
         self.source_picker_for_delete = true;
         self.show_source_picker = true;
+        self.closing_source_picker = false;
         self.show_target_picker = false;
+        self.closing_target_picker = false;
         self.show_global_settings = false;
+        self.closing_global_settings = false;
         self.show_about = false;
+        self.closing_about = false;
         cx.notify();
     }
 
@@ -966,33 +1055,68 @@ impl MacrocopyApp {
     }
 
     pub fn close_source_picker(&mut self, cx: &mut Context<Self>) {
-        self.show_source_picker = false;
-        self.browser_selected.clear();
+        if !self.show_source_picker || self.closing_source_picker {
+            return;
+        }
+        self.closing_source_picker = true;
+        let seq = self.modal_seq;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            smol::Timer::after(Duration::from_millis(145)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.closing_source_picker && app.modal_seq == seq {
+                    app.show_source_picker = false;
+                    app.closing_source_picker = false;
+                    app.browser_selected.clear();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     // --- Target Folder Picker Popup (with inline New Folder creation) ---
 
     pub fn open_target_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_browser();
+        self.modal_seq = self.modal_seq.wrapping_add(1);
         self.target_picker_input = self.destination.display().to_string();
         self.target_picker_error = None;
         self.creating_new_folder = false;
         self.new_folder_name.clear();
         self.show_target_picker = true;
+        self.closing_target_picker = false;
         self.show_source_picker = false;
+        self.closing_source_picker = false;
         self.show_global_settings = false;
+        self.closing_global_settings = false;
         self.show_about = false;
+        self.closing_about = false;
         window.focus(&self.target_picker_focus, cx);
         cx.notify();
     }
 
     pub fn close_target_picker(&mut self, cx: &mut Context<Self>) {
-        self.show_target_picker = false;
-        self.creating_new_folder = false;
-        self.new_folder_name.clear();
-        self.target_picker_error = None;
+        if !self.show_target_picker || self.closing_target_picker {
+            return;
+        }
+        self.closing_target_picker = true;
+        let seq = self.modal_seq;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            smol::Timer::after(Duration::from_millis(145)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.closing_target_picker && app.modal_seq == seq {
+                    app.show_target_picker = false;
+                    app.closing_target_picker = false;
+                    app.creating_new_folder = false;
+                    app.new_folder_name.clear();
+                    app.target_picker_error = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn start_new_folder_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2056,11 +2180,7 @@ impl Render for MacrocopyApp {
                             })
                             .hover(|s| s.bg(theme.titlebar_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_global_settings = !this.show_global_settings;
-                                this.show_about = false;
-                                this.show_source_picker = false;
-                                this.show_target_picker = false;
-                                cx.notify();
+                                this.toggle_global_settings(cx);
                             }))
                             .child(icon_img("settings", 24.0)),
                     )
@@ -2213,14 +2333,17 @@ impl Render for MacrocopyApp {
                                         })
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.active_section = sec;
-                                        if matches!(
-                                            sec,
-                                            AppSection::Formatter | AppSection::FatSorter
-                                        ) {
-                                            this.reload_volumes(cx);
+                                        if this.active_section != sec {
+                                            this.active_section = sec;
+                                            this.section_seq = this.section_seq.wrapping_add(1);
+                                            if matches!(
+                                                sec,
+                                                AppSection::Formatter | AppSection::FatSorter
+                                            ) {
+                                                this.reload_volumes(cx);
+                                            }
+                                            cx.notify();
                                         }
-                                        cx.notify();
                                     }))
                                     .child(icon_img(sec.icon(), 34.0))
                                     .child(
@@ -2307,51 +2430,82 @@ impl Render for MacrocopyApp {
                         theme.text_muted
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active_tab = tab;
-                        cx.notify();
+                        if this.active_tab != tab {
+                            this.active_tab = tab;
+                            this.tab_seq = this.tab_seq.wrapping_add(1);
+                            cx.notify();
+                        }
                     }))
                     .child(tab.label(tr))
             }));
 
-        let active_tab_content = match self.active_tab {
-            MainTab::FileList => queue_panel::render_file_list_tab(self, cx),
-            MainTab::Activity => tabs::render_activity_tab(self, cx),
-            MainTab::Target => tabs::render_target_tab(self, cx),
-            MainTab::Options => tabs::render_options_tab(self, cx),
-        };
+        let active_tab_content = animate_view_enter(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_hidden()
+                .child(match self.active_tab {
+                    MainTab::FileList => queue_panel::render_file_list_tab(self, cx),
+                    MainTab::Activity => tabs::render_activity_tab(self, cx),
+                    MainTab::Target => tabs::render_target_tab(self, cx),
+                    MainTab::Options => tabs::render_options_tab(self, cx),
+                }),
+            "main-tab",
+            self.tab_seq,
+        );
 
-        let main_workspace = match self.active_section {
-            AppSection::Transfer => div()
+        let main_workspace = animate_view_enter(
+            div()
                 .flex()
                 .flex_1()
                 .w_full()
                 .min_h_0()
                 .overflow_hidden()
-                .child(jobs_sidebar::render_jobs_sidebar(self, cx))
-                .child(
-                    div()
+                .child(match self.active_section {
+                    AppSection::Transfer => div()
                         .flex()
-                        .flex_col()
                         .flex_1()
-                        .min_w_0()
-                        .h_full()
+                        .w_full()
+                        .min_h_0()
                         .overflow_hidden()
-                        .child(transfer_stage::render_command_header(self, cx))
-                        .child(tab_bar)
-                        .child(active_tab_content),
-                )
-                .into_any_element(),
-            AppSection::FastDelete => tools_tab::render_fast_delete_workspace(self, cx),
-            AppSection::Formatter => tools_tab::render_formatter_workspace(self, cx),
-            AppSection::FatSorter => tools_tab::render_fatsorter_workspace(self, cx),
-        };
+                        .child(jobs_sidebar::render_jobs_sidebar(self, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .overflow_hidden()
+                                .child(transfer_stage::render_command_header(self, cx))
+                                .child(tab_bar)
+                                .child(active_tab_content),
+                        )
+                        .into_any_element(),
+                    AppSection::FastDelete => tools_tab::render_fast_delete_workspace(self, cx),
+                    AppSection::Formatter => tools_tab::render_formatter_workspace(self, cx),
+                    AppSection::FatSorter => tools_tab::render_fatsorter_workspace(self, cx),
+                }),
+            "app-sec",
+            self.section_seq,
+        );
 
+        let led_color = if self.active_handle.is_some() {
+            theme.accent_green
+        } else if self.tool_busy {
+            theme.accent_amber
+        } else {
+            theme.accent_teal
+        };
         let status_footer = div()
             .flex()
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(26.0))
+            .h(px(28.0))
             .px_3()
             .bg(theme.bg_panel)
             .border_t_1()
@@ -2359,9 +2513,25 @@ impl Render for MacrocopyApp {
             .text_xs()
             .text_color(theme.text_muted)
             .child(
-                self.status_banner
-                    .clone()
-                    .unwrap_or_else(|| "Ready".to_string()),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(animate_pulse_glow(
+                        div().w(px(7.0)).h(px(7.0)).rounded_full().bg(led_color),
+                        "footer-led",
+                        if self.active_handle.is_some() || self.tool_busy {
+                            750
+                        } else {
+                            2200
+                        },
+                        0.38,
+                    ))
+                    .child(
+                        self.status_banner
+                            .clone()
+                            .unwrap_or_else(|| "Ready".to_string()),
+                    ),
             )
             .child(format!(
                 "Portable • {}",

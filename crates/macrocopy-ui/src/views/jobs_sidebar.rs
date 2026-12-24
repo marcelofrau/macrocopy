@@ -2,6 +2,7 @@
 
 use crate::app::MacrocopyApp;
 use crate::assets::icon_img;
+use crate::widgets::anim::animate_pulse_glow;
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, relative, uniform_list,
 };
@@ -123,7 +124,19 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                                         .items_center()
                                         .gap_1p5()
                                         .min_w_0()
-                                        .child(icon_img(mode_icon, 15.0))
+                                        .child(icon_img(mode_icon, 16.0))
+                                        .when(is_running_this, |el| {
+                                            el.child(animate_pulse_glow(
+                                                div()
+                                                    .w(px(7.0))
+                                                    .h(px(7.0))
+                                                    .rounded_full()
+                                                    .bg(bar_color),
+                                                "job-run-beacon",
+                                                750,
+                                                0.28,
+                                            ))
+                                        })
                                         .child(
                                             div()
                                                 .text_xs()

@@ -5,6 +5,7 @@ use crate::app::{MacrocopyApp, PendingConflict, TreeRowKind};
 use crate::assets::{branding_img, icon_img};
 use crate::theme::Theme;
 use crate::widgets::about_demo::{AboutEffectMode, render_about_marquee};
+use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, MouseButton,
@@ -65,218 +66,227 @@ pub fn render_conflict_modal(
 ) -> AnyElement {
     let apply_all = conflict.apply_to_all;
 
-    div()
-        .id("conflict-modal-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x040b12cc))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(520.0))
-                .rounded_lg()
-                .bg(theme.bg_panel)
-                .border_1()
-                .border_color(theme.accent_amber)
-                .shadow_lg()
-                .p_5()
-                .gap_4()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(icon_img("error", 28.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.text_primary)
-                                        .child("File Already Exists at Destination"),
-                                )
-                                .child(
-                                    div().text_xs().text_color(theme.text_muted).child(
+    animate_modal_backdrop(
+        div()
+            .id("conflict-modal-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x040b12cc))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(animate_modal_card(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(520.0))
+                    .rounded_lg()
+                    .bg(theme.bg_panel)
+                    .border_1()
+                    .border_color(theme.accent_amber)
+                    .shadow_lg()
+                    .p_5()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(icon_img("error", 28.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.text_primary)
+                                            .child("File Already Exists at Destination"),
+                                    )
+                                    .child(div().text_xs().text_color(theme.text_muted).child(
                                         "Choose how Macrocopy should resolve this collision.",
-                                    ),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .py_2()
-                        .border_t_1()
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .text_xs()
-                        .child(
-                            div()
-                                .flex()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.accent_teal)
-                                        .child("SOURCE"),
-                                )
-                                .child(format_bytes(conflict.source_size)),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme.text_primary)
-                                .child(conflict.source.display().to_string()),
-                        )
-                        .child(
-                            div()
-                                .pt_2()
-                                .flex()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.accent_amber)
-                                        .child("EXISTING TARGET"),
-                                )
-                                .child(format_bytes(conflict.dest_size)),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme.text_primary)
-                                .child(conflict.destination.display().to_string()),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("conflict-apply-all")
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(c) = &mut this.pending_conflict {
-                                c.apply_to_all = !c.apply_to_all;
-                                cx.notify();
-                            }
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .w(px(14.0))
-                                .h(px(14.0))
-                                .rounded_sm()
-                                .bg(if apply_all {
-                                    theme.accent_teal
-                                } else {
-                                    theme.bg_app
-                                })
-                                .border_1()
-                                .border_color(theme.border_accent)
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
-                                .child(if apply_all { "x" } else { "" }),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_secondary)
-                                .child("Apply to all remaining conflicts"),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap_2p5()
-                        .child(
-                            div()
-                                .id("conflict-skip-btn")
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_4()
-                                .py_2()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(theme.bg_card)
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.text_primary)
-                                .hover(|s| s.bg(theme.bg_hover))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.resolve_active_conflict(ConflictDecision::Skip, cx);
-                                }))
-                                .child(icon_img("skip", 24.0))
-                                .child("Skip"),
-                        )
-                        .child(
-                            div()
-                                .id("conflict-rename-btn")
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_4()
-                                .py_2()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(theme.grad_blue())
-                                .border_1()
-                                .border_color(theme.accent_blue)
-                                .shadow_sm()
-                                .text_sm()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
-                                .hover(|s| s.opacity(0.92))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.resolve_active_conflict(ConflictDecision::Rename, cx);
-                                }))
-                                .child(icon_img("rename", 24.0))
-                                .child("Auto-Rename"),
-                        )
-                        .child(
-                            div()
-                                .id("conflict-overwrite-btn")
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_5()
-                                .py_2()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(theme.grad_amber())
-                                .border_1()
-                                .border_color(theme.accent_amber)
-                                .shadow_sm()
-                                .text_sm()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
-                                .hover(|s| s.opacity(0.92))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.resolve_active_conflict(ConflictDecision::Overwrite, cx);
-                                }))
-                                .child(icon_img("overwrite", 24.0))
-                                .child("Overwrite"),
-                        ),
-                ),
-        )
-        .into_any_element()
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .py_2()
+                            .border_t_1()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.accent_teal)
+                                            .child("SOURCE"),
+                                    )
+                                    .child(format_bytes(conflict.source_size)),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme.text_primary)
+                                    .child(conflict.source.display().to_string()),
+                            )
+                            .child(
+                                div()
+                                    .pt_2()
+                                    .flex()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.accent_amber)
+                                            .child("EXISTING TARGET"),
+                                    )
+                                    .child(format_bytes(conflict.dest_size)),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme.text_primary)
+                                    .child(conflict.destination.display().to_string()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("conflict-apply-all")
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(c) = &mut this.pending_conflict {
+                                    c.apply_to_all = !c.apply_to_all;
+                                    cx.notify();
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(14.0))
+                                    .h(px(14.0))
+                                    .rounded_sm()
+                                    .bg(if apply_all {
+                                        theme.accent_teal
+                                    } else {
+                                        theme.bg_app
+                                    })
+                                    .border_1()
+                                    .border_color(theme.border_accent)
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.bg_app)
+                                    .child(if apply_all { "x" } else { "" }),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_secondary)
+                                    .child("Apply to all remaining conflicts"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2p5()
+                            .child(
+                                div()
+                                    .id("conflict-skip-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.bg_card)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_primary)
+                                    .hover(|s| s.bg(theme.bg_hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.resolve_active_conflict(ConflictDecision::Skip, cx);
+                                    }))
+                                    .child(icon_img("skip", 24.0))
+                                    .child("Skip"),
+                            )
+                            .child(
+                                div()
+                                    .id("conflict-rename-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.grad_blue())
+                                    .border_1()
+                                    .border_color(theme.accent_blue)
+                                    .shadow_sm()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.bg_app)
+                                    .hover(|s| s.opacity(0.92))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.resolve_active_conflict(ConflictDecision::Rename, cx);
+                                    }))
+                                    .child(icon_img("rename", 24.0))
+                                    .child("Auto-Rename"),
+                            )
+                            .child(
+                                div()
+                                    .id("conflict-overwrite-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_5()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.grad_amber())
+                                    .border_1()
+                                    .border_color(theme.accent_amber)
+                                    .shadow_sm()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.bg_app)
+                                    .hover(|s| s.opacity(0.92))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.resolve_active_conflict(
+                                            ConflictDecision::Overwrite,
+                                            cx,
+                                        );
+                                    }))
+                                    .child(icon_img("overwrite", 24.0))
+                                    .child("Overwrite"),
+                            ),
+                    ),
+                "conflict",
+                conflict.item_id,
+                false,
+            )),
+        "conflict",
+        conflict.item_id,
+        false,
+    )
+    .into_any_element()
 }
 
 pub fn render_target_picker_modal(
@@ -443,32 +453,33 @@ pub fn render_target_picker_modal(
     )
     .size_full();
 
-    div()
-        .id("target-picker-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x040b12cc))
-        .track_focus(&app.target_picker_focus)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-            this.handle_target_picker_key(event, window, cx);
-        }))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(620.0))
-                .h(px(520.0))
-                .rounded_xl()
-                .bg(theme.bg_panel)
-                .border_1()
-                .border_color(theme.border_accent)
-                .shadow_lg()
-                .overflow_hidden()
+    animate_modal_backdrop(
+        div()
+            .id("target-picker-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x040b12cc))
+            .track_focus(&app.target_picker_focus)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.handle_target_picker_key(event, window, cx);
+            }))
+            .child(animate_modal_card(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(620.0))
+                    .h(px(520.0))
+                    .rounded_xl()
+                    .bg(theme.bg_panel)
+                    .border_1()
+                    .border_color(theme.border_accent)
+                    .shadow_lg()
+                    .overflow_hidden()
                 .child(
                     // Header
                     div()
@@ -894,8 +905,15 @@ pub fn render_target_picker_modal(
                                 ),
                         ),
                 ),
-        )
-        .into_any_element()
+                "target-picker",
+                app.modal_seq,
+                app.closing_target_picker,
+            )),
+        "target-picker",
+        app.modal_seq,
+        app.closing_target_picker,
+    )
+    .into_any_element()
 }
 
 pub fn render_global_settings_modal(
@@ -932,494 +950,535 @@ pub fn render_global_settings_modal(
             .child(div().flex_1().child(body))
     };
 
-    div()
-        .id("global-settings-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x040b12d4))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(640.0))
-                .rounded_xl()
-                .bg(theme.bg_panel)
-                .border_1()
-                .border_color(theme.border_accent)
-                .shadow_lg()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_5()
-                        .py_3p5()
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2p5()
-                                .child(icon_img("settings", 22.0))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .child(
+    animate_modal_backdrop(
+        div()
+            .id("global-settings-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x040b12d4))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_global_settings(cx);
+                }),
+            )
+            .child(animate_modal_card(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(640.0))
+                    .rounded_xl()
+                    .bg(theme.bg_panel)
+                    .border_1()
+                    .border_color(theme.border_accent)
+                    .shadow_lg()
+                    .overflow_hidden()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px_5()
+                            .py_3p5()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .child(icon_img("settings", 22.0))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(theme.text_primary)
+                                                    .child(tr.settings_title()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.text_muted)
+                                                    .child(tr.settings_subtitle()),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("close-global-settings-x")
+                                    .px_3p5()
+                                    .py_1p5()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.bg_card)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text_secondary)
+                                    .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.close_global_settings(cx);
+                                    }))
+                                    .child(tr.close()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .px_5()
+                            .py_2()
+                            .child(setting_row(
+                                tr.language_label(),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(icon_img("globe", 22.0))
+                                    .children(Language::all().iter().enumerate().map(
+                                        |(i, &lang)| {
+                                            let active = app.language == lang;
                                             div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(theme.text_primary)
-                                                .child(tr.settings_title()),
-                                        )
-                                        .child(
-                                            div()
+                                                .id(("gs-lang", i))
+                                                .px_3p5()
+                                                .py_1p5()
+                                                .rounded_md()
+                                                .cursor_pointer()
+                                                .bg(if active {
+                                                    theme.accent_teal_soft
+                                                } else {
+                                                    theme.bg_card
+                                                })
+                                                .border_1()
+                                                .border_color(if active {
+                                                    theme.accent_teal
+                                                } else {
+                                                    theme.border
+                                                })
                                                 .text_xs()
-                                                .text_color(theme.text_muted)
-                                                .child(tr.settings_subtitle()),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .id("close-global-settings-x")
-                                .px_3p5()
-                                .py_1p5()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(theme.bg_card)
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.text_secondary)
-                                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_global_settings = false;
-                                    cx.notify();
-                                }))
-                                .child(tr.close()),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .px_5()
-                        .py_2()
-                        .child(setting_row(
-                            tr.language_label(),
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .child(icon_img("globe", 22.0))
-                                .children(Language::all().iter().enumerate().map(|(i, &lang)| {
-                                    let active = app.language == lang;
-                                    div()
-                                        .id(("gs-lang", i))
-                                        .px_3p5()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .cursor_pointer()
-                                        .bg(if active {
-                                            theme.accent_teal_soft
-                                        } else {
-                                            theme.bg_card
-                                        })
-                                        .border_1()
-                                        .border_color(if active {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.border
-                                        })
-                                        .text_xs()
-                                        .font_weight(if active {
-                                            FontWeight::BOLD
-                                        } else {
-                                            FontWeight::NORMAL
-                                        })
-                                        .text_color(if active {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.text_primary
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.set_language(lang, cx);
-                                        }))
-                                        .child(lang.label())
-                                }))
-                                .into_any_element(),
-                        ))
-                        .child(setting_row(
-                            tr.theme_label(),
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .child(icon_img("palette", 22.0))
-                                .children(
-                                    [
-                                        ThemeMode::LumonDark,
-                                        ThemeMode::XpDaylight,
-                                        ThemeMode::MdrTerminal,
-                                    ]
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(i, mode)| {
-                                        let active = app.theme_mode == mode;
-                                        div()
-                                            .id(("gs-theme", i))
-                                            .px_3p5()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .bg(if active {
-                                                theme.accent_teal_soft
-                                            } else {
-                                                theme.bg_card
-                                            })
-                                            .border_1()
-                                            .border_color(if active {
-                                                theme.accent_teal
-                                            } else {
-                                                theme.border
-                                            })
-                                            .text_xs()
-                                            .text_color(theme.text_primary)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.theme_mode = mode;
-                                                this.persist_config();
-                                                cx.notify();
-                                            }))
-                                            .child(mode.label())
-                                    }),
-                                )
-                                .into_any_element(),
-                        ))
-                        .child(setting_row(
-                            tr.explorer_label(),
-                            div()
-                                .id("gs-hidden-toggle")
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_hidden = !this.show_hidden;
-                                    this.refresh_browser();
-                                    this.persist_config();
-                                    cx.notify();
-                                }))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .w(px(14.0))
-                                        .h(px(14.0))
-                                        .rounded_sm()
-                                        .bg(if app.show_hidden {
-                                            theme.accent_teal
-                                        } else {
-                                            theme.bg_app
-                                        })
-                                        .border_1()
-                                        .border_color(theme.border_accent)
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme.bg_app)
-                                        .child(if app.show_hidden { "x" } else { "" }),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.text_primary)
-                                        .child(tr.show_hidden_desc()),
-                                )
-                                .into_any_element(),
-                        ))
-                        .child(setting_row(
-                            tr.defaults_label(),
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .child(div().flex().flex_wrap().gap_1().children(
-                                    HashAlgorithm::all().iter().enumerate().map(|(i, &algo)| {
-                                        let active =
-                                            app.config.default_options.hash_algorithm == algo;
-                                        div()
-                                            .id(("gs-hash", i))
-                                            .px_3()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .bg(if active {
-                                                theme.accent_teal_soft
-                                            } else {
-                                                theme.bg_card
-                                            })
-                                            .border_1()
-                                            .border_color(if active {
-                                                theme.accent_teal
-                                            } else {
-                                                theme.border
-                                            })
-                                            .text_xs()
-                                            .text_color(if active {
-                                                theme.accent_green
-                                            } else {
-                                                theme.text_primary
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.config.default_options.hash_algorithm = algo;
-                                                this.persist_config();
-                                                cx.notify();
-                                            }))
-                                            .child(algo.short_label())
-                                    }),
-                                ))
-                                .child(div().flex().flex_wrap().gap_1().children(
-                                    ConflictPolicy::all().iter().enumerate().map(|(i, &pol)| {
-                                        let active =
-                                            app.config.default_options.conflict_policy == pol;
-                                        div()
-                                            .id(("gs-conf", i))
-                                            .px_3()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .bg(if active {
-                                                theme.accent_teal_soft
-                                            } else {
-                                                theme.bg_card
-                                            })
-                                            .border_1()
-                                            .border_color(if active {
-                                                theme.accent_teal
-                                            } else {
-                                                theme.border
-                                            })
-                                            .text_xs()
-                                            .text_color(theme.text_primary)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.config.default_options.conflict_policy = pol;
-                                                this.persist_config();
-                                                cx.notify();
-                                            }))
-                                            .child(tr.conflict_label(pol))
-                                    }),
-                                ))
-                                .into_any_element(),
-                        ))
-                        .child(setting_row(
-                            tr.buffer_label(),
-                            div()
-                                .flex()
-                                .gap_1p5()
-                                .children(buffer_choices.iter().enumerate().map(
-                                    |(i, &(label, bytes))| {
-                                        let active =
-                                            app.config.default_options.buffer_size == bytes;
-                                        div()
-                                            .id(("gs-buf", i))
-                                            .px_3()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .bg(if active {
-                                                theme.accent_teal_soft
-                                            } else {
-                                                theme.bg_card
-                                            })
-                                            .border_1()
-                                            .border_color(if active {
-                                                theme.accent_teal
-                                            } else {
-                                                theme.border
-                                            })
-                                            .text_xs()
-                                            .text_color(theme.text_primary)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.config.default_options.buffer_size = bytes;
-                                                this.options.buffer_size = bytes;
-                                                this.persist_config();
-                                                cx.notify();
-                                            }))
-                                            .child(label)
-                                    },
-                                ))
-                                .into_any_element(),
-                        ))
-                        .child(setting_row(
-                            tr.safety_label(),
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .id("gs-part-toggle")
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            let next =
-                                                !this.config.default_options.use_temp_part_file;
-                                            this.config.default_options.use_temp_part_file = next;
-                                            this.options.use_temp_part_file = next;
-                                            this.persist_config();
-                                            cx.notify();
-                                        }))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .w(px(14.0))
-                                                .h(px(14.0))
-                                                .rounded_sm()
-                                                .bg(
-                                                    if app.config.default_options.use_temp_part_file
-                                                    {
+                                                .font_weight(if active {
+                                                    FontWeight::BOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                                .text_color(if active {
+                                                    theme.accent_teal
+                                                } else {
+                                                    theme.text_primary
+                                                })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.set_language(lang, cx);
+                                                }))
+                                                .child(lang.label())
+                                        },
+                                    ))
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
+                                tr.theme_label(),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(icon_img("palette", 22.0))
+                                    .children(
+                                        [
+                                            ThemeMode::LumonDark,
+                                            ThemeMode::XpDaylight,
+                                            ThemeMode::MdrTerminal,
+                                        ]
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(
+                                            |(i, mode)| {
+                                                let active = app.theme_mode == mode;
+                                                div()
+                                                    .id(("gs-theme", i))
+                                                    .px_3p5()
+                                                    .py_1p5()
+                                                    .rounded_md()
+                                                    .cursor_pointer()
+                                                    .bg(if active {
+                                                        theme.accent_teal_soft
+                                                    } else {
+                                                        theme.bg_card
+                                                    })
+                                                    .border_1()
+                                                    .border_color(if active {
                                                         theme.accent_teal
                                                     } else {
-                                                        theme.bg_app
-                                                    },
-                                                )
-                                                .border_1()
-                                                .border_color(theme.border_accent)
-                                                .text_xs()
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(theme.bg_app)
-                                                .child(
-                                                    if app.config.default_options.use_temp_part_file
-                                                    {
-                                                        "x"
-                                                    } else {
-                                                        ""
-                                                    },
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.text_primary)
-                                                .child(tr.atomic_part_desc()),
+                                                        theme.border
+                                                    })
+                                                    .text_xs()
+                                                    .text_color(theme.text_primary)
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.theme_mode = mode;
+                                                        this.persist_config();
+                                                        cx.notify();
+                                                    }))
+                                                    .child(mode.label())
+                                            },
                                         ),
-                                )
-                                .child(
-                                    div()
-                                        .id("gs-mtime-toggle")
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            let next =
-                                                !this.config.default_options.preserve_timestamps;
-                                            this.config.default_options.preserve_timestamps = next;
-                                            this.options.preserve_timestamps = next;
-                                            this.persist_config();
-                                            cx.notify();
-                                        }))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .w(px(14.0))
-                                                .h(px(14.0))
-                                                .rounded_sm()
-                                                .bg(
-                                                    if app
-                                                        .config
-                                                        .default_options
-                                                        .preserve_timestamps
-                                                    {
+                                    )
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
+                                tr.explorer_label(),
+                                div()
+                                    .id("gs-hidden-toggle")
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_hidden = !this.show_hidden;
+                                        this.refresh_browser();
+                                        this.persist_config();
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .w(px(14.0))
+                                            .h(px(14.0))
+                                            .rounded_sm()
+                                            .bg(if app.show_hidden {
+                                                theme.accent_teal
+                                            } else {
+                                                theme.bg_app
+                                            })
+                                            .border_1()
+                                            .border_color(theme.border_accent)
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.bg_app)
+                                            .child(if app.show_hidden { "x" } else { "" }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_primary)
+                                            .child(tr.show_hidden_desc()),
+                                    )
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
+                                tr.defaults_label(),
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .child(div().flex().flex_wrap().gap_1().children(
+                                        HashAlgorithm::all().iter().enumerate().map(
+                                            |(i, &algo)| {
+                                                let active =
+                                                    app.config.default_options.hash_algorithm
+                                                        == algo;
+                                                div()
+                                                    .id(("gs-hash", i))
+                                                    .px_3()
+                                                    .py_1p5()
+                                                    .rounded_md()
+                                                    .cursor_pointer()
+                                                    .bg(if active {
+                                                        theme.accent_teal_soft
+                                                    } else {
+                                                        theme.bg_card
+                                                    })
+                                                    .border_1()
+                                                    .border_color(if active {
                                                         theme.accent_teal
                                                     } else {
-                                                        theme.bg_app
-                                                    },
-                                                )
-                                                .border_1()
-                                                .border_color(theme.border_accent)
-                                                .text_xs()
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(theme.bg_app)
-                                                .child(
-                                                    if app
-                                                        .config
-                                                        .default_options
-                                                        .preserve_timestamps
-                                                    {
-                                                        "x"
+                                                        theme.border
+                                                    })
+                                                    .text_xs()
+                                                    .text_color(if active {
+                                                        theme.accent_green
                                                     } else {
-                                                        ""
-                                                    },
-                                                ),
-                                        )
-                                        .child(
+                                                        theme.text_primary
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.config
+                                                            .default_options
+                                                            .hash_algorithm = algo;
+                                                        this.persist_config();
+                                                        cx.notify();
+                                                    }))
+                                                    .child(algo.short_label())
+                                            },
+                                        ),
+                                    ))
+                                    .child(div().flex().flex_wrap().gap_1().children(
+                                        ConflictPolicy::all().iter().enumerate().map(
+                                            |(i, &pol)| {
+                                                let active =
+                                                    app.config.default_options.conflict_policy
+                                                        == pol;
+                                                div()
+                                                    .id(("gs-conf", i))
+                                                    .px_3()
+                                                    .py_1p5()
+                                                    .rounded_md()
+                                                    .cursor_pointer()
+                                                    .bg(if active {
+                                                        theme.accent_teal_soft
+                                                    } else {
+                                                        theme.bg_card
+                                                    })
+                                                    .border_1()
+                                                    .border_color(if active {
+                                                        theme.accent_teal
+                                                    } else {
+                                                        theme.border
+                                                    })
+                                                    .text_xs()
+                                                    .text_color(theme.text_primary)
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.config
+                                                            .default_options
+                                                            .conflict_policy = pol;
+                                                        this.persist_config();
+                                                        cx.notify();
+                                                    }))
+                                                    .child(tr.conflict_label(pol))
+                                            },
+                                        ),
+                                    ))
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
+                                tr.buffer_label(),
+                                div()
+                                    .flex()
+                                    .gap_1p5()
+                                    .children(buffer_choices.iter().enumerate().map(
+                                        |(i, &(label, bytes))| {
+                                            let active =
+                                                app.config.default_options.buffer_size == bytes;
                                             div()
+                                                .id(("gs-buf", i))
+                                                .px_3()
+                                                .py_1p5()
+                                                .rounded_md()
+                                                .cursor_pointer()
+                                                .bg(if active {
+                                                    theme.accent_teal_soft
+                                                } else {
+                                                    theme.bg_card
+                                                })
+                                                .border_1()
+                                                .border_color(if active {
+                                                    theme.accent_teal
+                                                } else {
+                                                    theme.border
+                                                })
                                                 .text_xs()
                                                 .text_color(theme.text_primary)
-                                                .child(tr.preserve_mtime_desc()),
-                                        ),
-                                )
-                                .into_any_element(),
-                        )),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_5()
-                        .py_3()
-                        .bg(theme.bg_app)
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .child(div().text_xs().text_color(theme.text_muted).child(
-                            SharedString::from(format!("Portable: {}", app.config_path.display())),
-                        ))
-                        .child(
-                            div()
-                                .id("close-global-settings-btn")
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_5()
-                                .py_2()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(theme.grad_teal())
-                                .border_1()
-                                .border_color(theme.accent_teal)
-                                .shadow_sm()
-                                .text_sm()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.bg_app)
-                                .hover(|s| s.opacity(0.92))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.show_global_settings = false;
-                                    cx.notify();
-                                }))
-                                .child(icon_img("done", 22.0))
-                                .child(tr.close()),
-                        ),
-                ),
-        )
-        .into_any_element()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.config.default_options.buffer_size = bytes;
+                                                    this.options.buffer_size = bytes;
+                                                    this.persist_config();
+                                                    cx.notify();
+                                                }))
+                                                .child(label)
+                                        },
+                                    ))
+                                    .into_any_element(),
+                            ))
+                            .child(setting_row(
+                                tr.safety_label(),
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .id("gs-part-toggle")
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let next =
+                                                    !this.config.default_options.use_temp_part_file;
+                                                this.config.default_options.use_temp_part_file =
+                                                    next;
+                                                this.options.use_temp_part_file = next;
+                                                this.persist_config();
+                                                cx.notify();
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .w(px(14.0))
+                                                    .h(px(14.0))
+                                                    .rounded_sm()
+                                                    .bg(
+                                                        if app
+                                                            .config
+                                                            .default_options
+                                                            .use_temp_part_file
+                                                        {
+                                                            theme.accent_teal
+                                                        } else {
+                                                            theme.bg_app
+                                                        },
+                                                    )
+                                                    .border_1()
+                                                    .border_color(theme.border_accent)
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(theme.bg_app)
+                                                    .child(
+                                                        if app
+                                                            .config
+                                                            .default_options
+                                                            .use_temp_part_file
+                                                        {
+                                                            "x"
+                                                        } else {
+                                                            ""
+                                                        },
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.text_primary)
+                                                    .child(tr.atomic_part_desc()),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("gs-mtime-toggle")
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let next = !this
+                                                    .config
+                                                    .default_options
+                                                    .preserve_timestamps;
+                                                this.config.default_options.preserve_timestamps =
+                                                    next;
+                                                this.options.preserve_timestamps = next;
+                                                this.persist_config();
+                                                cx.notify();
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .w(px(14.0))
+                                                    .h(px(14.0))
+                                                    .rounded_sm()
+                                                    .bg(
+                                                        if app
+                                                            .config
+                                                            .default_options
+                                                            .preserve_timestamps
+                                                        {
+                                                            theme.accent_teal
+                                                        } else {
+                                                            theme.bg_app
+                                                        },
+                                                    )
+                                                    .border_1()
+                                                    .border_color(theme.border_accent)
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(theme.bg_app)
+                                                    .child(
+                                                        if app
+                                                            .config
+                                                            .default_options
+                                                            .preserve_timestamps
+                                                        {
+                                                            "x"
+                                                        } else {
+                                                            ""
+                                                        },
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.text_primary)
+                                                    .child(tr.preserve_mtime_desc()),
+                                            ),
+                                    )
+                                    .into_any_element(),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px_5()
+                            .py_3()
+                            .bg(theme.bg_app)
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(div().text_xs().text_color(theme.text_muted).child(
+                                SharedString::from(format!(
+                                    "Portable: {}",
+                                    app.config_path.display()
+                                )),
+                            ))
+                            .child(
+                                div()
+                                    .id("close-global-settings-btn")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_5()
+                                    .py_2()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(theme.grad_teal())
+                                    .border_1()
+                                    .border_color(theme.accent_teal)
+                                    .shadow_sm()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.bg_app)
+                                    .hover(|s| s.opacity(0.92))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.close_global_settings(cx);
+                                    }))
+                                    .child(icon_img("done", 22.0))
+                                    .child(tr.close()),
+                            ),
+                    ),
+                "global-settings",
+                app.modal_seq,
+                app.closing_global_settings,
+            )),
+        "global-settings",
+        app.modal_seq,
+        app.closing_global_settings,
+    )
+    .into_any_element()
 }
 
 pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
@@ -1428,27 +1487,35 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
     let current_mode = app.about_demo.mode;
     let is_paused = app.about_demo.paused;
 
-    div()
-        .id("about-modal-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x040b12dc))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(670.0))
-                .rounded_xl()
-                .bg(theme.bg_panel)
-                .border_1()
-                .border_color(theme.border_accent)
-                .shadow_lg()
-                .overflow_hidden()
+    animate_modal_backdrop(
+        div()
+            .id("about-modal-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x040b12dc))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.close_about(cx);
+                }),
+            )
+            .child(animate_modal_card(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(670.0))
+                    .rounded_xl()
+                    .bg(theme.bg_panel)
+                    .border_1()
+                    .border_color(theme.border_accent)
+                    .shadow_lg()
+                    .overflow_hidden()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 // Interactive ZSNES Water Ripple / Snow / Lumon MDR Hero Stage
                 .child(
                     div()
@@ -1771,14 +1838,20 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                         .hover(|s| s.opacity(0.92))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
-                                            this.show_about = false;
-                                            cx.notify();
+                                            this.close_about(cx);
                                         }))
                                         .child(icon_img("close", 22.0))
                                         .child(tr.close()),
                                 ),
                         ),
                 ),
-        )
-        .into_any_element()
+                "about",
+                app.modal_seq,
+                app.closing_about,
+            )),
+        "about",
+        app.modal_seq,
+        app.closing_about,
+    )
+    .into_any_element()
 }

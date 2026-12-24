@@ -4,6 +4,7 @@
 
 use crate::app::{BrowserSortColumn, MacrocopyApp, TreeRowKind};
 use crate::assets::{icon_img, papirus_file_icon};
+use crate::widgets::anim::{animate_modal_backdrop, animate_modal_card};
 use gpui::{
     AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgba,
     uniform_list,
@@ -422,28 +423,29 @@ pub fn render_source_picker_modal(
     )
     .size_full();
 
-    div()
-        .id("source-picker-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x040b12cc))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(940.0))
-                .h(px(600.0))
-                .rounded_xl()
-                .bg(theme.bg_panel)
-                .border_1()
-                .border_color(theme.border_accent)
-                .shadow_lg()
-                .overflow_hidden()
+    animate_modal_backdrop(
+        div()
+            .id("source-picker-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x040b12cc))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(animate_modal_card(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(940.0))
+                    .h(px(600.0))
+                    .rounded_xl()
+                    .bg(theme.bg_panel)
+                    .border_1()
+                    .border_color(theme.border_accent)
+                    .shadow_lg()
+                    .overflow_hidden()
                 .child(
                     // Modal Header
                     div()
@@ -722,6 +724,13 @@ pub fn render_source_picker_modal(
                                 ),
                         ),
                 ),
-        )
-        .into_any_element()
+                "source-picker",
+                app.modal_seq,
+                app.closing_source_picker,
+            )),
+        "source-picker",
+        app.modal_seq,
+        app.closing_source_picker,
+    )
+    .into_any_element()
 }
