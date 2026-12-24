@@ -15,6 +15,7 @@ use std::time::Duration;
 
 pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
+    let tr = app.tr();
     let plan = summarize_plan(&app.queue);
     let is_running = app.is_active_job_running();
     let is_paused = is_running
@@ -41,19 +42,14 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
     };
 
     let source_summary = if plan.total_files == 0 {
-        "No files added — click Source or drag & drop here".to_string()
+        format!("{} — {}", tr.no_files_added(), tr.drag_files_sub())
     } else {
         format!(
-            "{} enabled of {} file(s)  •  {} transfer, {} skip{}",
+            "{}/{} {} • {}",
             plan.enabled_files,
             plan.total_files,
-            plan.copy_count + plan.update_count + plan.rename_count,
-            plan.skip_count,
-            if plan.conflict_count > 0 {
-                format!(", {} conflict", plan.conflict_count)
-            } else {
-                String::new()
-            }
+            tr.files_word(),
+            format_bytes(plan.enabled_bytes),
         )
     };
 
@@ -92,7 +88,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .child(if is_running {
                             format_speed(app.telemetry.current_speed_bps)
                         } else {
-                            phase.label().to_string()
+                            tr.phase_label(phase).to_string()
                         }),
                 )
                 .child(div().text_color(theme.text_muted).child(files_counter)),
@@ -147,7 +143,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker(cx);
                                 }))
-                                .child("Source"),
+                                .child(tr.source()),
                         )
                         .child(
                             div()
@@ -165,7 +161,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_source_picker(cx);
                                 }))
-                                .child(icon_img("folder", 14.0))
+                                .child(icon_img("papirus:folder", 15.0))
                                 .child(
                                     div()
                                         .flex_1()
@@ -205,7 +201,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))
-                                .child("Target"),
+                                .child(tr.target()),
                         )
                         .child(
                             div()
@@ -296,7 +292,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                             this.set_mode(mode, cx);
                         }))
                         .child(icon_img(icon_key, 15.0))
-                        .child(mode.label())
+                        .child(tr.mode_label(mode))
                 }))
                 .child(div().w(px(6.0)))
                 // Primary Execute / Pause / Stop
@@ -320,7 +316,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 this.start_full_queue(cx);
                             }))
                             .child(icon_img("play", 15.0))
-                            .child("Start"),
+                            .child(tr.start()),
                     )
                 })
                 .when(is_running, |el| {
@@ -343,7 +339,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 this.toggle_pause(cx);
                             }))
                             .child(icon_img(if is_paused { "play" } else { "pause" }, 15.0))
-                            .child(if is_paused { "Resume" } else { "Pause" }),
+                            .child(if is_paused { tr.resume() } else { tr.pause() }),
                     )
                     .child(
                         div()
@@ -364,7 +360,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                 this.cancel_transfer(cx);
                             }))
                             .child(icon_img("stop", 15.0))
-                            .child("Stop"),
+                            .child(tr.stop()),
                     )
                 }),
         )
@@ -389,7 +385,9 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cycle_conflict_policy(cx);
                         }))
-                        .child(SharedString::from(app.options.conflict_policy.label())),
+                        .child(SharedString::from(
+                            tr.conflict_label(app.options.conflict_policy),
+                        )),
                 )
                 .child(
                     div()
@@ -514,7 +512,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                             format_bytes(app.telemetry.active_file_total),
                                         )
                                     } else {
-                                        phase.label().to_string()
+                                        tr.phase_label(phase).to_string()
                                     }),
                             ),
                     )

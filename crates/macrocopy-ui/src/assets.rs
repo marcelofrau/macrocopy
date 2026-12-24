@@ -1,6 +1,6 @@
-//! Embedded multi-scale visual assets for single-binary portable distribution.
-//! Uses progressive-Lanczos 32x32 (@2x HiDPI) PNGs for small UI icons (14-20px)
-//! and 64x64 PNGs for larger icons to eliminate GPU downscale aliasing.
+//! Embedded visual assets for single-binary portable distribution:
+//! - Custom Macrocopy glossy XP x Severance branding & action icons (PNG)
+//! - Official Papirus Yellow (GPL-3.0) vector SVG icons for folders, drives, and file MIME types
 
 use anyhow::Result;
 use gpui::{AssetSource, ImageSource, Img, SharedString, img, px};
@@ -20,7 +20,7 @@ impl EmbeddedAssets {
             "branding/social-preview.png" => Some(include_bytes!(
                 "../../../assets/branding/social-preview.png"
             )),
-            // Crisp 32x32 (@2x HiDPI for 14-20px UI rendering)
+            // Crisp 32x32 action & UI icons
             "icons/copy.png" => Some(include_bytes!("../../../assets/icons/copy.png")),
             "icons/move.png" => Some(include_bytes!("../../../assets/icons/move.png")),
             "icons/sync.png" => Some(include_bytes!("../../../assets/icons/sync.png")),
@@ -37,7 +37,7 @@ impl EmbeddedAssets {
             "icons/about.png" => Some(include_bytes!("../../../assets/icons/about.png")),
             "icons/error.png" => Some(include_bytes!("../../../assets/icons/error.png")),
             "icons/done.png" => Some(include_bytes!("../../../assets/icons/done.png")),
-            // Crisp 64x64 (@2x HiDPI for 22-48px hero rendering)
+            // Crisp 64x64 hero icons
             "icons/copy-lg.png" => Some(include_bytes!("../../../assets/icons/copy-lg.png")),
             "icons/move-lg.png" => Some(include_bytes!("../../../assets/icons/move-lg.png")),
             "icons/sync-lg.png" => Some(include_bytes!("../../../assets/icons/sync-lg.png")),
@@ -56,6 +56,55 @@ impl EmbeddedAssets {
             "icons/about-lg.png" => Some(include_bytes!("../../../assets/icons/about-lg.png")),
             "icons/error-lg.png" => Some(include_bytes!("../../../assets/icons/error-lg.png")),
             "icons/done-lg.png" => Some(include_bytes!("../../../assets/icons/done-lg.png")),
+            // Official Papirus Yellow (GPL-3.0) full-color vector SVGs for File Explorer & Files
+            "icons/papirus/folder.svg" => {
+                Some(include_bytes!("../../../assets/icons/papirus/folder.svg"))
+            }
+            "icons/papirus/folder-home.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/folder-home.svg"
+            )),
+            "icons/papirus/folder-desktop.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/folder-desktop.svg"
+            )),
+            "icons/papirus/folder-documents.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/folder-documents.svg"
+            )),
+            "icons/papirus/folder-download.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/folder-download.svg"
+            )),
+            "icons/papirus/folder-pictures.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/folder-pictures.svg"
+            )),
+            "icons/papirus/folder-videos.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/folder-videos.svg"
+            )),
+            "icons/papirus/drive.svg" => {
+                Some(include_bytes!("../../../assets/icons/papirus/drive.svg"))
+            }
+            "icons/papirus/file-generic.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-generic.svg"
+            )),
+            "icons/papirus/file-image.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-image.svg"
+            )),
+            "icons/papirus/file-video.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-video.svg"
+            )),
+            "icons/papirus/file-audio.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-audio.svg"
+            )),
+            "icons/papirus/file-archive.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-archive.svg"
+            )),
+            "icons/papirus/file-pdf.svg" => {
+                Some(include_bytes!("../../../assets/icons/papirus/file-pdf.svg"))
+            }
+            "icons/papirus/file-code.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-code.svg"
+            )),
+            "icons/papirus/file-exec.svg" => Some(include_bytes!(
+                "../../../assets/icons/papirus/file-exec.svg"
+            )),
             _ => None,
         }
     }
@@ -71,11 +120,12 @@ impl AssetSource for EmbeddedAssets {
     }
 }
 
-/// Automatically picks the 32px or 64px progressive-Lanczos asset matching `size_px`
-/// so icons render sharply without aliasing.
+/// Renders a Macrocopy UI icon OR a Papirus Yellow SVG if `name` starts with `"papirus:"`.
 pub fn icon_img(name: &str, size_px: f32) -> Img {
     use gpui::Styled;
-    let resource = if size_px > 20.0 {
+    let resource = if let Some(papirus_name) = name.strip_prefix("papirus:") {
+        SharedString::from(format!("icons/papirus/{papirus_name}.svg"))
+    } else if size_px > 20.0 {
         SharedString::from(format!("icons/{name}-lg.png"))
     } else {
         SharedString::from(format!("icons/{name}.png"))
@@ -84,6 +134,37 @@ pub fn icon_img(name: &str, size_px: f32) -> Img {
         .w(px(size_px))
         .h(px(size_px))
         .flex_shrink_0()
+}
+
+/// Picks the best Papirus Yellow / MIME SVG icon for a file extension.
+pub fn papirus_file_icon(ext: Option<&str>, size_px: f32) -> Img {
+    let key = match ext.map(|s| s.to_ascii_lowercase()).as_deref() {
+        Some(
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "tif" | "tiff"
+            | "avif" | "heic" | "psd",
+        ) => "papirus:file-image",
+        Some("mp4" | "mkv" | "avi" | "mov" | "webm" | "wmv" | "flv" | "m4v") => {
+            "papirus:file-video"
+        }
+        Some("mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" | "wma") => {
+            "papirus:file-audio"
+        }
+        Some("zip" | "rar" | "7z" | "tar" | "gz" | "xz" | "bz2" | "zst" | "iso" | "cab") => {
+            "papirus:file-archive"
+        }
+        Some("pdf") => "papirus:file-pdf",
+        Some(
+            "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "cpp" | "cc" | "h" | "hpp" | "cs"
+            | "go" | "zig" | "java" | "kt" | "swift" | "json" | "toml" | "yaml" | "yml" | "xml"
+            | "html" | "css" | "scss" | "sh" | "bash" | "ps1" | "bat" | "cmd" | "sql" | "md"
+            | "lua" | "rb" | "php",
+        ) => "papirus:file-code",
+        Some("exe" | "msi" | "dll" | "app" | "dmg" | "deb" | "rpm" | "appimage" | "bin") => {
+            "papirus:file-exec"
+        }
+        _ => "papirus:file-generic",
+    };
+    icon_img(key, size_px)
 }
 
 pub fn branding_img(name: &str) -> Img {

@@ -3,7 +3,7 @@
 //! file table (Name, Type, Size, Modified) on the right.
 
 use crate::app::{BrowserSortColumn, MacrocopyApp, TreeRowKind};
-use crate::assets::icon_img;
+use crate::assets::{icon_img, papirus_file_icon};
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgba, uniform_list,
 };
@@ -14,6 +14,7 @@ pub fn render_source_picker_modal(
     cx: &mut Context<MacrocopyApp>,
 ) -> AnyElement {
     let theme = app.theme();
+    let tr = app.tr();
     let tree_count = app.tree_rows.len();
     let detail_count = app.browser_entries.len();
     let selected_count = app.browser_selected.len();
@@ -197,7 +198,8 @@ pub fn render_source_picker_modal(
                     this.set_browser_sort(BrowserSortColumn::Name, cx);
                 }))
                 .child(SharedString::from(format!(
-                    "Name{}",
+                    "{}{}",
+                    tr.col_name(),
                     sort_indicator(BrowserSortColumn::Name)
                 ))),
         )
@@ -217,7 +219,8 @@ pub fn render_source_picker_modal(
                     this.set_browser_sort(BrowserSortColumn::Kind, cx);
                 }))
                 .child(SharedString::from(format!(
-                    "Type{}",
+                    "{}{}",
+                    tr.col_type(),
                     sort_indicator(BrowserSortColumn::Kind)
                 ))),
         )
@@ -237,7 +240,8 @@ pub fn render_source_picker_modal(
                     this.set_browser_sort(BrowserSortColumn::Size, cx);
                 }))
                 .child(SharedString::from(format!(
-                    "Size{}",
+                    "{}{}",
+                    tr.col_size(),
                     sort_indicator(BrowserSortColumn::Size)
                 ))),
         )
@@ -257,7 +261,8 @@ pub fn render_source_picker_modal(
                     this.set_browser_sort(BrowserSortColumn::Modified, cx);
                 }))
                 .child(SharedString::from(format!(
-                    "Modified{}",
+                    "{}{}",
+                    tr.col_modified(),
                     sort_indicator(BrowserSortColumn::Modified)
                 ))),
         );
@@ -358,7 +363,11 @@ pub fn render_source_picker_modal(
                                         this.toggle_browser_select(open_path.clone(), cx);
                                     }
                                 }))
-                                .child(icon_img(if is_dir { "folder" } else { "file" }, 16.0))
+                                .child(if is_dir {
+                                    icon_img("papirus:folder", 17.0)
+                                } else {
+                                    papirus_file_icon(entry.extension.as_deref(), 17.0)
+                                })
                                 .child(
                                     div()
                                         .flex_1()
@@ -447,13 +456,13 @@ pub fn render_source_picker_modal(
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(icon_img("folder", 20.0))
+                                .child(icon_img("papirus:folder", 20.0))
                                 .child(
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme.text_primary)
-                                        .child("Add Source Files & Folders"),
+                                        .child(tr.add_source_title()),
                                 ),
                         )
                         .child(
@@ -482,9 +491,9 @@ pub fn render_source_picker_modal(
                                             cx.notify();
                                         }))
                                         .child(if app.show_hidden {
-                                            "Hidden ✓"
+                                            format!("{} ✓", tr.hidden())
                                         } else {
-                                            "Hidden"
+                                            tr.hidden().to_string()
                                         }),
                                 )
                                 .child(
@@ -569,9 +578,9 @@ pub fn render_source_picker_modal(
                                                     if selected_count == detail_count
                                                         && detail_count > 0
                                                     {
-                                                        "Clear All"
+                                                        tr.clear_all()
                                                     } else {
-                                                        "Select All"
+                                                        tr.select_all()
                                                     },
                                                 ),
                                         ),
@@ -642,7 +651,7 @@ pub fn render_source_picker_modal(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.close_source_picker(cx);
                                         }))
-                                        .child("Cancel"),
+                                        .child(tr.cancel()),
                                 )
                                 .child(
                                     div()

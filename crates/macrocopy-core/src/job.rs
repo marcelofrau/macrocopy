@@ -211,6 +211,37 @@ impl JobSpec {
     }
 }
 
+/// UI display language persisted in portable config (English default).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    English,
+    Portuguese,
+    Spanish,
+}
+
+impl Language {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::Portuguese => "Português",
+            Self::Spanish => "Español",
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "EN",
+            Self::Portuguese => "PT",
+            Self::Spanish => "ES",
+        }
+    }
+
+    pub fn all() -> &'static [Self] {
+        &[Self::English, Self::Portuguese, Self::Spanish]
+    }
+}
+
 /// Theme preference persisted in portable config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeMode {
@@ -240,6 +271,8 @@ impl ThemeMode {
 /// Portable application configuration saved beside the binary (or in user config dir if non-portable).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default)]
+    pub language: Language,
     pub theme: ThemeMode,
     pub show_hidden_files: bool,
     pub recent_destinations: Vec<PathBuf>,
@@ -250,6 +283,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            language: Language::English,
             theme: ThemeMode::LumonDark,
             show_hidden_files: false,
             recent_destinations: Vec::new(),

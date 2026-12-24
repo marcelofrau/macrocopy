@@ -8,10 +8,10 @@ use crate::assets::icon_img;
 use crate::widgets::throughput_chart::render_throughput_chart;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, FontWeight, SharedString, div, ease_in_out,
-    prelude::*, px, relative, uniform_list,
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, div, ease_in_out, prelude::*,
+    px, relative, uniform_list,
 };
-use macrocopy_core::job::{ConflictPolicy, HashAlgorithm, PostCopyAction, ThemeMode};
+use macrocopy_core::job::{ConflictPolicy, HashAlgorithm, PostCopyAction};
 use macrocopy_core::telemetry::{format_bytes, format_duration, format_speed};
 use std::time::Duration;
 
@@ -294,6 +294,7 @@ pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
 
 pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
+    let tr = app.tr();
 
     div()
         .flex()
@@ -357,7 +358,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_target_picker(window, cx);
                                 }))
-                                .child("Change Target..."),
+                                .child(tr.change_target()),
                         ),
                 ),
         )
@@ -411,7 +412,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                                         .flex()
                                         .items_center()
                                         .gap_2()
-                                        .child(icon_img("folder", 15.0))
+                                        .child(icon_img("papirus:folder", 16.0))
                                         .child(
                                             div()
                                                 .text_xs()
@@ -473,7 +474,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
                             this.target_picker_input = vpath.display().to_string();
                             cx.notify();
                         }))
-                        .child(icon_img("drive", 16.0))
+                        .child(icon_img("papirus:drive", 16.0))
                         .child(
                             div()
                                 .w(px(170.0))
@@ -511,6 +512,7 @@ pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> 
 
 pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
+    let tr = app.tr();
     let buffer_choices: [(&str, usize); 4] = [
         ("1 MiB", 1024 * 1024),
         ("4 MiB (Balanced)", 4 * 1024 * 1024),
@@ -587,7 +589,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 cx.notify();
                             }
                         }))
-                        .child(pol.label())
+                        .child(tr.conflict_label(pol))
                 }))
                 .into_any_element(),
         ))
@@ -629,7 +631,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 cx.notify();
                             }
                         }))
-                        .child(algo.label())
+                        .child(tr.hash_label(algo))
                 }))
                 .into_any_element(),
         ))
@@ -665,7 +667,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             this.persist_config();
                             cx.notify();
                         }))
-                        .child(act.label())
+                        .child(tr.post_action_label(act))
                 }))
                 .into_any_element(),
         ))
@@ -711,7 +713,7 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                 .into_any_element(),
         ))
         .child(row_section(
-            "Safety & Metadata",
+            tr.safety_label(),
             div()
                 .flex()
                 .flex_col()
@@ -753,9 +755,10 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 }),
                         )
                         .child(
-                            div().text_xs().text_color(theme.text_primary).child(
-                                "Atomic temporary `.macrocopy.part` write before final rename",
-                            ),
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_primary)
+                                .child(tr.atomic_part_desc()),
                         ),
                 )
                 .child(
@@ -798,64 +801,8 @@ pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                             div()
                                 .text_xs()
                                 .text_color(theme.text_primary)
-                                .child("Preserve original file modification timestamps"),
+                                .child(tr.preserve_mtime_desc()),
                         ),
-                )
-                .into_any_element(),
-        ))
-        .child(row_section(
-            "Appearance & Portable",
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div().flex().gap_1p5().children(
-                        [
-                            ThemeMode::LumonDark,
-                            ThemeMode::XpDaylight,
-                            ThemeMode::MdrTerminal,
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, mode)| {
-                            let active = app.theme_mode == mode;
-                            div()
-                                .id(("opt-theme", i))
-                                .px_2p5()
-                                .py_1()
-                                .rounded_sm()
-                                .cursor_pointer()
-                                .bg(if active {
-                                    theme.accent_teal_soft
-                                } else {
-                                    theme.bg_panel
-                                })
-                                .border_1()
-                                .border_color(if active {
-                                    theme.accent_teal
-                                } else {
-                                    theme.border
-                                })
-                                .text_xs()
-                                .text_color(theme.text_primary)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.theme_mode = mode;
-                                    this.persist_config();
-                                    cx.notify();
-                                }))
-                                .child(mode.label())
-                        }),
-                    ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text_muted)
-                        .child(SharedString::from(format!(
-                            "Portable config saved at: {}",
-                            app.config_path.display()
-                        ))),
                 )
                 .into_any_element(),
         ))

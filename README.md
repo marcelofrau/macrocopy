@@ -39,11 +39,12 @@ Drop it anywhere on a USB drive or desktop, run it, and transfer with complete c
 | **Fast Copy & Safe Move** | Keeps your SSD/NVMe saturated with overlapped I/O and disk pre-allocation. In Move mode, source files are removed **only** after transfer & verification succeed. |
 | **One-Way Sync** | Copy only missing files (*Additive* — never overwrites anything) or update only newer/changed files (*Update* — `rsync`-style one-way sync) with a clear preview before starting. |
 | **Editable Transfer Queues** | Manage multiple transfers from the left queue sidebar. Uncheck individual files before or during a job, filter by status, and retry failed items with a single click. |
-| **Built-In File & Folder Pickers** | Browse drives, sort by **Name, Type, Size, or Modified**, pick exact files, type or paste destination paths, and create new target folders right inside the app — or simply drag & drop from anywhere. |
+| **Built-In File & Folder Pickers** | Browse drives with crisp **Papirus Yellow** folder & file-type icons, sort by **Name, Type, Size, or Modified**, type or paste destination paths, and create new target folders right inside the app — or drag & drop from anywhere. |
 | **Automatic Integrity Verification** | Verify every copied byte with **BLAKE3**, **xxHash3**, or **SHA-256** so you know your backups arrived intact. |
 | **Pause, Resume & Conflict Control** | Pause mid-transfer without losing progress. Resolve file collisions interactively (*Overwrite*, *Skip*, *Auto-Rename*, or *Apply to all*) and automate post-transfer actions (*Sound*, *Close*, *Sleep*, or *Shutdown*). |
 | **Live Speed Graph & Activity Log** | Watch real-time throughput (MB/s), peak/average speed, ETA, taskbar progress, and a clean per-file log rendered smoothly on the GPU. |
-| **Three Built-In Themes** | Switch live between **Lumon Dark**, **XP Daylight**, and **MDR Terminal** — saved right next to the executable in `macrocopy.toml`. |
+| **Built-In Disk Power Tools** | **FastDelete** (multi-threaded parallel deletion for huge folders), **GUIFormat-style FAT32 Formatter** (formats > 32 GB drives up to 2 TB + exFAT/NTFS with OS drive protection), and **FATSorter** (physical FAT32 directory sorting for retro consoles & legacy audio). |
+| **Themes & Languages** | Switch live between **Lumon Dark**, **XP Daylight**, and **MDR Terminal** — with a custom theme-matched titlebar and **English**, **Português**, and **Español** support saved right next to the executable in `macrocopy.toml`. |
 
 ---
 
@@ -81,7 +82,9 @@ The standalone portable binary will be ready at `target/release/macrocopy` (`mac
 
 ---
 
-## License
+## License & Credits
 
 Copyright (C) 2026 Macrocopy Contributors.  
 Licensed under the **GNU General Public License v3.0 or later** — see [LICENSE](LICENSE).
+
+- File & folder explorer icons adapted from [Papirus Icon Theme (Yellow)](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) under **GPL-3.0**.

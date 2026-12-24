@@ -1,20 +1,28 @@
 //! Root state & controller for Macrocopy's multi-job TeraCopy-inspired GPUI application.
 
 use crate::assets::{branding_img, icon_img};
+use crate::i18n::Tr;
 use crate::theme::Theme;
-use crate::views::{jobs_sidebar, modals, queue_panel, source_picker_modal, tabs, transfer_stage};
+use crate::views::{
+    jobs_sidebar, modals, queue_panel, source_picker_modal, tabs, tools_tab, transfer_stage,
+};
 
 use gpui::{
-    Context, ExternalPaths, FocusHandle, FontWeight, KeyDownEvent, SharedString, Window, div,
-    prelude::*, px,
+    Context, ExternalPaths, FocusHandle, FontWeight, KeyDownEvent, SharedString, Window,
+    WindowControlArea, div, prelude::*, px,
 };
 use macrocopy_core::browser::{
     Bookmark, BrowserEntry, VolumeInfo, list_bookmarks, list_directory, list_subdirectories,
     list_volumes,
 };
 use macrocopy_core::engine::{ConflictDecision, TransferEvent, TransferHandle, start_transfer};
+use macrocopy_core::fast_delete::fast_delete_paths;
+use macrocopy_core::fat_sorter::{FatSortOptions, sort_fat32_volume};
+use macrocopy_core::formatter::{
+    ClusterSize, FilesystemType, FormatOptions, format_volume, validate_format_target,
+};
 use macrocopy_core::job::{
-    AppConfig, ConflictPolicy, HashAlgorithm, PostCopyAction, ThemeMode, TransferMode,
+    AppConfig, ConflictPolicy, HashAlgorithm, Language, PostCopyAction, ThemeMode, TransferMode,
     TransferOptions,
 };
 use macrocopy_core::planner::{
@@ -36,20 +44,28 @@ pub enum MainTab {
     Activity,
     Target,
     Options,
+    Tools,
 }
 
 impl MainTab {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, tr: Tr) -> &'static str {
         match self {
-            Self::FileList => "File list",
-            Self::Activity => "Activity & Graph",
-            Self::Target => "Target",
-            Self::Options => "Options",
+            Self::FileList => tr.tab_file_list(),
+            Self::Activity => tr.tab_activity(),
+            Self::Target => tr.tab_target(),
+            Self::Options => tr.tab_options(),
+            Self::Tools => tr.tab_tools(),
         }
     }
 
     pub fn all() -> &'static [Self] {
-        &[Self::FileList, Self::Activity, Self::Target, Self::Options]
+        &[
+            Self::FileList,
+            Self::Activity,
+            Self::Target,
+            Self::Options,
+            Self::Tools,
+        ]
     }
 }
 
@@ -64,14 +80,14 @@ pub enum QueueFilter {
 }
 
 impl QueueFilter {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, tr: Tr) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Queued => "Queued",
-            Self::Conflicts => "Conflicts",
-            Self::Errors => "Errors",
-            Self::Skipped => "Skipped",
-            Self::Done => "Done",
+            Self::All => tr.filter_all(),
+            Self::Queued => tr.filter_queued(),
+            Self::Conflicts => tr.filter_conflicts(),
+            Self::Errors => tr.filter_errors(),
+            Self::Skipped => tr.filter_skipped(),
+            Self::Done => tr.filter_done(),
         }
     }
 
@@ -154,6 +170,7 @@ pub struct MacrocopyApp {
     // Persistent portable config
     pub config: AppConfig,
     pub config_path: PathBuf,
+    pub language: Language,
     pub theme_mode: ThemeMode,
 
     // Left Transfers Queue Sidebar (multi-job support)
@@ -196,6 +213,7 @@ pub struct MacrocopyApp {
 
     // Popups & Modals
     pub show_about: bool,
+    pub show_global_settings: bool,
     pub show_source_picker: bool,
     pub show_target_picker: bool,
     pub target_picker_input: String,
@@ -204,6 +222,17 @@ pub struct MacrocopyApp {
     pub creating_new_folder: bool,
     pub new_folder_name: String,
     pub post_action_countdown: Option<(PostCopyAction, u8)>,
+
+    // Disk Tools state (FastDelete, GUIFormat-style Formatter, FATSorter)
+    pub tool_volume: Option<PathBuf>,
+    pub format_fs: FilesystemType,
+    pub format_cluster: ClusterSize,
+    pub format_label: String,
+    pub format_armed: bool,
+    pub fast_delete_armed: bool,
+    pub fatsort_opts: FatSortOptions,
+    pub tool_busy: bool,
+    pub tool_status: Option<String>,
 }
 
 fn current_time_hhmm() -> String {
@@ -219,6 +248,7 @@ fn current_time_hhmm() -> String {
 impl MacrocopyApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (config, config_path) = AppConfig::load_or_default();
+        let language = config.language;
         let theme_mode = config.theme;
         let show_hidden = config.show_hidden_files;
         let options = config.default_options.clone();
@@ -257,9 +287,15 @@ impl MacrocopyApp {
             last_summary: None,
         };
 
+        let default_tool_vol = volumes
+            .iter()
+            .find(|v| validate_format_target(&v.path).is_ok())
+            .map(|v| v.path.clone());
+
         let mut app = Self {
             config,
             config_path,
+            language,
             theme_mode,
             sidebar_visible: true,
             jobs: vec![first_job],
@@ -289,9 +325,10 @@ impl MacrocopyApp {
             speed_history: SpeedHistory::new(80),
             last_summary: None,
             pending_conflict: None,
-            status_banner: Some("Precision file transfer, refined.".to_string()),
+            status_banner: Some(Tr(language).slogan().to_string()),
             activity_log: Vec::new(),
             show_about: false,
+            show_global_settings: false,
             show_source_picker: false,
             show_target_picker: false,
             target_picker_input: String::new(),
@@ -300,6 +337,15 @@ impl MacrocopyApp {
             creating_new_folder: false,
             new_folder_name: String::new(),
             post_action_countdown: None,
+            tool_volume: default_tool_vol,
+            format_fs: FilesystemType::Fat32,
+            format_cluster: ClusterSize::Auto,
+            format_label: "MACROCOPY".to_string(),
+            format_armed: false,
+            fast_delete_armed: false,
+            fatsort_opts: FatSortOptions::default(),
+            tool_busy: false,
+            tool_status: None,
         };
         app.push_log("Macrocopy ready.", LogLevel::Info);
         app.refresh_browser();
@@ -308,6 +354,17 @@ impl MacrocopyApp {
 
     pub fn theme(&self) -> Theme {
         Theme::from_mode(self.theme_mode)
+    }
+
+    pub fn tr(&self) -> Tr {
+        Tr(self.language)
+    }
+
+    pub fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
+        self.language = lang;
+        self.rebuild_tree_rows();
+        self.persist_config();
+        cx.notify();
     }
 
     pub fn active_job_id(&self) -> u64 {
@@ -411,9 +468,9 @@ impl MacrocopyApp {
     }
 
     pub fn persist_config(&mut self) {
+        self.config.language = self.language;
         self.config.theme = self.theme_mode;
         self.config.show_hidden_files = self.show_hidden;
-        self.config.default_options = self.options.clone();
         self.config.last_browser_dir = Some(self.browser_dir.clone());
         let _ = self.config.save(&self.config_path);
     }
@@ -481,11 +538,12 @@ impl MacrocopyApp {
     }
 
     fn rebuild_tree_rows(&mut self) {
+        let tr = self.tr();
         let mut rows = Vec::new();
 
         if !self.bookmarks.is_empty() {
             rows.push(TreeRow {
-                kind: TreeRowKind::SectionHeader("QUICK ACCESS".to_string()),
+                kind: TreeRowKind::SectionHeader(tr.quick_access().to_string()),
             });
             let bms = self.bookmarks.clone();
             for bm in bms {
@@ -507,11 +565,7 @@ impl MacrocopyApp {
         }
 
         rows.push(TreeRow {
-            kind: TreeRowKind::SectionHeader(if cfg!(target_os = "windows") {
-                "DRIVES".to_string()
-            } else {
-                "VOLUMES".to_string()
-            }),
+            kind: TreeRowKind::SectionHeader(tr.drives_section().to_string()),
         });
 
         let vols = self.volumes.clone();
@@ -524,7 +578,7 @@ impl MacrocopyApp {
                     label: vol.label,
                     depth: 0,
                     expanded,
-                    icon_key: "drive",
+                    icon_key: "papirus:drive",
                     meta_hint: hint,
                 },
             });
@@ -557,7 +611,7 @@ impl MacrocopyApp {
                     label: child.name,
                     depth,
                     expanded,
-                    icon_key: "folder",
+                    icon_key: "papirus:folder",
                     meta_hint: None,
                 },
             });
@@ -630,6 +684,7 @@ impl MacrocopyApp {
         self.refresh_browser();
         self.show_source_picker = true;
         self.show_target_picker = false;
+        self.show_global_settings = false;
         self.show_about = false;
         cx.notify();
     }
@@ -650,6 +705,7 @@ impl MacrocopyApp {
         self.new_folder_name.clear();
         self.show_target_picker = true;
         self.show_source_picker = false;
+        self.show_global_settings = false;
         self.show_about = false;
         window.focus(&self.target_picker_focus, cx);
         cx.notify();
@@ -1434,19 +1490,236 @@ impl MacrocopyApp {
             .filter(|i| !i.is_dir && matches!(i.status, ItemStatus::Failed { .. }))
             .count()
     }
+
+    // --- Disk Tools runners (FastDelete, Formatter, FATSorter) ---
+
+    pub fn run_fast_delete(&mut self, cx: &mut Context<Self>) {
+        if self.tool_busy || self.is_active_job_running() {
+            return;
+        }
+        let targets: Vec<PathBuf> = self
+            .queue
+            .iter()
+            .filter(|i| i.enabled)
+            .map(|i| i.source.clone())
+            .collect();
+        if targets.is_empty() {
+            self.fast_delete_armed = false;
+            cx.notify();
+            return;
+        }
+
+        self.fast_delete_armed = false;
+        self.tool_busy = true;
+        self.tool_status = Some(format!(
+            "FastDelete running on {} item(s)...",
+            targets.len()
+        ));
+        self.push_log(
+            format!("FastDelete started on {} item(s).", targets.len()),
+            LogLevel::Warn,
+        );
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let cancel = AtomicBool::new(false);
+            let summary = fast_delete_paths(&targets, None, &cancel, |_| {});
+            let _ = tx.send(summary);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(50)).await;
+                if let Ok(summary) = rx.try_recv() {
+                    let _ = this.update(cx, |app, cx| {
+                        app.tool_busy = false;
+                        let rate = (summary.files_deleted + summary.dirs_deleted) as f64
+                            / summary.elapsed_secs.max(0.001);
+                        let msg = format!(
+                            "FastDelete complete: {} file(s), {} folder(s) freed {} in {:.2}s ({:.0} items/s, {} error(s)).",
+                            summary.files_deleted,
+                            summary.dirs_deleted,
+                            format_bytes(summary.bytes_freed),
+                            summary.elapsed_secs,
+                            rate,
+                            summary.errors.len()
+                        );
+                        app.tool_status = Some(msg.clone());
+                        app.status_banner = Some(msg.clone());
+                        app.push_log(
+                            msg,
+                            if summary.errors.is_empty() {
+                                LogLevel::Success
+                            } else {
+                                LogLevel::Error
+                            },
+                        );
+                        app.queue.clear();
+                        app.save_active_job_state();
+                        app.refresh_browser();
+                        cx.notify();
+                    });
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn run_format_volume(&mut self, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        let Some(vol) = self.tool_volume.clone() else {
+            return;
+        };
+        let opts = FormatOptions {
+            volume_path: vol.clone(),
+            filesystem: self.format_fs,
+            cluster_size: self.format_cluster,
+            volume_label: self.format_label.clone(),
+            quick_format: true,
+        };
+        self.format_armed = false;
+        self.tool_busy = true;
+        self.tool_status = Some(format!(
+            "Formatting {} as {}...",
+            vol.display(),
+            opts.filesystem.label()
+        ));
+        self.push_log(
+            format!(
+                "Format started: {} ({})",
+                vol.display(),
+                opts.filesystem.label()
+            ),
+            LogLevel::Warn,
+        );
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = format_volume(&opts);
+            let _ = tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(80)).await;
+                if let Ok(res) = rx.try_recv() {
+                    let _ = this.update(cx, |app, cx| {
+                        app.tool_busy = false;
+                        match res {
+                            Ok(msg) => {
+                                app.tool_status = Some(msg.clone());
+                                app.status_banner = Some(msg.clone());
+                                app.push_log(msg, LogLevel::Success);
+                            }
+                            Err(e) => {
+                                let msg = format!("Format error: {e}");
+                                app.tool_status = Some(msg.clone());
+                                app.push_log(msg, LogLevel::Error);
+                            }
+                        }
+                        app.refresh_browser();
+                        cx.notify();
+                    });
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn run_fatsort(&mut self, dry_run: bool, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        let Some(vol) = self.tool_volume.clone() else {
+            self.tool_status = Some("Select a non-system FAT32 volume first.".to_string());
+            cx.notify();
+            return;
+        };
+        let mut opts = self.fatsort_opts.clone();
+        opts.dry_run = dry_run;
+
+        self.tool_busy = true;
+        self.tool_status = Some(format!(
+            "{} FAT32 directory tables on {}...",
+            if dry_run { "Scanning" } else { "Sorting" },
+            vol.display()
+        ));
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = sort_fat32_volume(&vol, &opts);
+            let _ = tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(60)).await;
+                if let Ok(res) = rx.try_recv() {
+                    let _ = this.update(cx, |app, cx| {
+                        app.tool_busy = false;
+                        match res {
+                            Ok(report) => {
+                                let prefix = if report.dry_run {
+                                    "FATSorter Dry Run"
+                                } else {
+                                    "FATSorter Complete"
+                                };
+                                let msg = format!(
+                                    "{prefix}: scanned {} dir(s), {} reordered, {} entries in {}ms.",
+                                    report.directories_scanned,
+                                    report.directories_reordered,
+                                    report.entries_sorted,
+                                    report.elapsed_ms
+                                );
+                                app.tool_status = Some(msg.clone());
+                                app.status_banner = Some(msg.clone());
+                                app.push_log(msg, LogLevel::Success);
+                            }
+                            Err(e) => {
+                                let msg = format!("FATSorter error: {e}");
+                                app.tool_status = Some(msg.clone());
+                                app.push_log(msg, LogLevel::Error);
+                            }
+                        }
+                        cx.notify();
+                    });
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
 }
 
 impl Render for MacrocopyApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme();
+        let tr = self.tr();
 
+        // Custom Client-Side Theme-Matched Titlebar (with native drag + Min/Max/Close controls)
         let top_bar = div()
             .flex()
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(40.0))
-            .px_3()
+            .h(px(38.0))
+            .pl(if cfg!(target_os = "macos") {
+                px(76.0)
+            } else {
+                px(10.0)
+            })
+            .pr(if cfg!(target_os = "macos") {
+                px(12.0)
+            } else {
+                px(0.0)
+            })
             .bg(theme.bg_panel)
             .border_b_1()
             .border_color(theme.border)
@@ -1454,7 +1727,7 @@ impl Render for MacrocopyApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap_2p5()
+                    .gap_2()
                     .child(
                         div()
                             .id("toggle-sidebar-btn")
@@ -1479,8 +1752,8 @@ impl Render for MacrocopyApp {
                     )
                     .child(
                         branding_img("app-icon-sm.png")
-                            .w(px(22.0))
-                            .h(px(22.0))
+                            .w(px(20.0))
+                            .h(px(20.0))
                             .flex_shrink_0(),
                     )
                     .child(
@@ -1494,14 +1767,44 @@ impl Render for MacrocopyApp {
                         div()
                             .text_xs()
                             .text_color(theme.text_muted)
-                            .child("— Precision file transfer, refined."),
+                            .child(SharedString::from(format!("— {}", tr.slogan()))),
                     ),
+            )
+            // Draggable window titlebar spacer (supports Windows Aero Snap & double-click maximize!)
+            .child(
+                div()
+                    .id("titlebar-drag-region")
+                    .flex_1()
+                    .h_full()
+                    .window_control_area(WindowControlArea::Drag),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_1p5()
+                    .h_full()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("cycle-lang-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.accent_teal)
+                            .hover(|s| s.bg(theme.bg_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = match this.language {
+                                    Language::English => Language::Portuguese,
+                                    Language::Portuguese => Language::Spanish,
+                                    Language::Spanish => Language::English,
+                                };
+                                this.set_language(next, cx);
+                            }))
+                            .child(self.language.code()),
+                    )
                     .child(
                         div()
                             .id("cycle-theme-btn")
@@ -1521,7 +1824,7 @@ impl Render for MacrocopyApp {
                     )
                     .child(
                         div()
-                            .id("open-options-shortcut")
+                            .id("open-global-settings-btn")
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1529,18 +1832,17 @@ impl Render for MacrocopyApp {
                             .h(px(26.0))
                             .rounded_sm()
                             .cursor_pointer()
-                            .bg(if self.active_tab == MainTab::Options {
+                            .bg(if self.show_global_settings {
                                 theme.accent_teal_soft
                             } else {
                                 theme.bg_panel
                             })
                             .hover(|s| s.bg(theme.bg_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.active_tab = if this.active_tab == MainTab::Options {
-                                    MainTab::FileList
-                                } else {
-                                    MainTab::Options
-                                };
+                                this.show_global_settings = !this.show_global_settings;
+                                this.show_about = false;
+                                this.show_source_picker = false;
+                                this.show_target_picker = false;
                                 cx.notify();
                             }))
                             .child(icon_img("settings", 16.0)),
@@ -1555,13 +1857,76 @@ impl Render for MacrocopyApp {
                             .h(px(26.0))
                             .rounded_sm()
                             .cursor_pointer()
+                            .bg(if self.show_about {
+                                theme.accent_teal_soft
+                            } else {
+                                theme.bg_panel
+                            })
                             .hover(|s| s.bg(theme.bg_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_about = !this.show_about;
+                                this.show_global_settings = false;
                                 cx.notify();
                             }))
                             .child(icon_img("about", 16.0)),
-                    ),
+                    )
+                    .when(!cfg!(target_os = "macos"), |el| {
+                        el.child(div().w(px(1.0)).h(px(18.0)).mx_1().bg(theme.border))
+                            .child(
+                                div()
+                                    .id("win-btn-min")
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(40.0))
+                                    .h_full()
+                                    .cursor_pointer()
+                                    .window_control_area(WindowControlArea::Min)
+                                    .text_xs()
+                                    .text_color(theme.text_secondary)
+                                    .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                                    .on_click(|_, window, _| {
+                                        window.minimize_window();
+                                    })
+                                    .child("─"),
+                            )
+                            .child(
+                                div()
+                                    .id("win-btn-max")
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(40.0))
+                                    .h_full()
+                                    .cursor_pointer()
+                                    .window_control_area(WindowControlArea::Max)
+                                    .text_xs()
+                                    .text_color(theme.text_secondary)
+                                    .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                                    .on_click(|_, window, _| {
+                                        window.zoom_window();
+                                    })
+                                    .child("□"),
+                            )
+                            .child(
+                                div()
+                                    .id("win-btn-close")
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(42.0))
+                                    .h_full()
+                                    .cursor_pointer()
+                                    .window_control_area(WindowControlArea::Close)
+                                    .text_sm()
+                                    .text_color(theme.text_secondary)
+                                    .hover(|s| s.bg(theme.accent_red).text_color(theme.bg_app))
+                                    .on_click(|_, _, cx| {
+                                        cx.quit();
+                                    })
+                                    .child("×"),
+                            )
+                    }),
             );
 
         let tab_bar = div()
@@ -1604,7 +1969,7 @@ impl Render for MacrocopyApp {
                         this.active_tab = tab;
                         cx.notify();
                     }))
-                    .child(tab.label())
+                    .child(tab.label(tr))
             }));
 
         let active_tab_content = match self.active_tab {
@@ -1612,6 +1977,7 @@ impl Render for MacrocopyApp {
             MainTab::Activity => tabs::render_activity_tab(self, cx),
             MainTab::Target => tabs::render_target_tab(self, cx),
             MainTab::Options => tabs::render_options_tab(self, cx),
+            MainTab::Tools => tools_tab::render_tools_tab(self, cx),
         };
 
         let main_workspace = div()
@@ -1687,6 +2053,9 @@ impl Render for MacrocopyApp {
             })
             .when(self.show_target_picker, |el| {
                 el.child(modals::render_target_picker_modal(self, cx))
+            })
+            .when(self.show_global_settings, |el| {
+                el.child(modals::render_global_settings_modal(self, cx))
             })
             .when(self.show_about, |el| {
                 el.child(modals::render_about_modal(self, cx))

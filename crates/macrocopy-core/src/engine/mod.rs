@@ -18,6 +18,10 @@ pub mod unix;
 #[cfg(not(target_os = "windows"))]
 use self::unix as os_io;
 
+pub fn normalize_path(path: &Path) -> PathBuf {
+    os_io::normalize_long_path(path)
+}
+
 use crate::job::{ConflictPolicy, HashAlgorithm, TransferMode, TransferOptions};
 use crate::planner::{ItemStatus, PlannedAction, QueueItem, unique_rename_path};
 use crate::telemetry::{TelemetrySnapshot, TransferPhase, TransferSummary};

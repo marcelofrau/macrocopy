@@ -8,6 +8,7 @@ use macrocopy_core::telemetry::{TransferPhase, format_bytes};
 
 pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
+    let tr = app.tr();
     let job_count = app.jobs.len();
 
     div()
@@ -35,7 +36,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .text_color(theme.text_muted)
-                        .child(format!("TRANSFERS ({job_count})")),
+                        .child(format!("{} ({job_count})", tr.transfers_header())),
                 )
                 .child(
                     div()
@@ -56,7 +57,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                             this.create_new_job(cx);
                         }))
                         .child(icon_img("copy", 13.0))
-                        .child("+ New"),
+                        .child(format!("+ {}", tr.new_btn())),
                 ),
         )
         .child(
@@ -77,9 +78,10 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                             app.telemetry.phase,
                             app.telemetry.overall_fraction(),
                             format!(
-                                "{}/{} files",
+                                "{}/{} {}",
                                 app.telemetry.files_done,
-                                app.telemetry.files_total.max(plan.enabled_files)
+                                app.telemetry.files_total.max(plan.enabled_files),
+                                tr.files_word(),
                             ),
                             format_bytes(app.telemetry.bytes_total.max(plan.enabled_bytes)),
                         )
@@ -92,9 +94,9 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                             0.0
                         };
                         let fl = if plan.total_files == 0 {
-                            "No files added".to_string()
+                            tr.no_files_added().to_string()
                         } else {
-                            format!("{} files", plan.enabled_files)
+                            format!("{} {}", plan.enabled_files, tr.files_word())
                         };
                         (job.phase, f, fl, format_bytes(plan.enabled_bytes))
                     };
@@ -245,7 +247,7 @@ pub fn render_jobs_sidebar(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -
                                         } else {
                                             theme.text_muted
                                         })
-                                        .child(job.options.mode.label()),
+                                        .child(tr.mode_label(job.options.mode)),
                                 ),
                         )
                 })),

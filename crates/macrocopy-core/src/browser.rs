@@ -46,12 +46,16 @@ pub struct BrowserEntry {
 pub fn list_bookmarks() -> Vec<Bookmark> {
     let mut out = Vec::new();
     let candidates: [(&str, Option<PathBuf>, &'static str); 6] = [
-        ("Home", dirs::home_dir(), "folder"),
-        ("Desktop", dirs::desktop_dir(), "folder"),
-        ("Documents", dirs::document_dir(), "folder"),
-        ("Downloads", dirs::download_dir(), "bin"),
-        ("Pictures", dirs::picture_dir(), "folder"),
-        ("Videos", dirs::video_dir(), "folder"),
+        ("Home", dirs::home_dir(), "papirus:folder-home"),
+        ("Desktop", dirs::desktop_dir(), "papirus:folder-desktop"),
+        (
+            "Documents",
+            dirs::document_dir(),
+            "papirus:folder-documents",
+        ),
+        ("Downloads", dirs::download_dir(), "papirus:folder-download"),
+        ("Pictures", dirs::picture_dir(), "papirus:folder-pictures"),
+        ("Videos", dirs::video_dir(), "papirus:folder-videos"),
     ];
     for (label, maybe_path, icon_key) in candidates {
         if let Some(path) = maybe_path

@@ -5,6 +5,9 @@
 
 pub mod browser;
 pub mod engine;
+pub mod fast_delete;
+pub mod fat_sorter;
+pub mod formatter;
 pub mod job;
 pub mod planner;
 pub mod platform;

@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod i18n;
 mod theme;
 mod views;
 mod widgets;
@@ -9,7 +10,7 @@ mod widgets;
 use app::MacrocopyApp;
 use assets::EmbeddedAssets;
 use gpui::{
-    App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+    App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
 };
 use gpui_platform::application;
 
@@ -22,9 +23,9 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
-                        title: Some("Macrocopy — Fast File Copy & Sync".into()),
-                        appears_transparent: false,
-                        traffic_light_position: None,
+                        title: Some("Macrocopy".into()),
+                        appears_transparent: true,
+                        traffic_light_position: Some(point(px(12.0), px(12.0))),
                     }),
                     ..Default::default()
                 },

@@ -1,13 +1,14 @@
 //! Full-bleed edge-to-edge virtualized `File list` tab (zero outer nested cards).
 
 use crate::app::{MacrocopyApp, QueueFilter};
-use crate::assets::icon_img;
+use crate::assets::{icon_img, papirus_file_icon};
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, uniform_list};
 use macrocopy_core::planner::{ItemStatus, PlannedAction};
 use macrocopy_core::telemetry::format_bytes;
 
 pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
     let theme = app.theme();
+    let tr = app.tr();
     let visible_indices = app.filtered_queue_indices();
     let visible_count = visible_indices.len();
     let error_count = app.error_count();
@@ -28,9 +29,9 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
             QueueFilter::all().iter().enumerate().map(|(i, &f)| {
                 let active = app.queue_filter == f;
                 let label = if f == QueueFilter::Errors && error_count > 0 {
-                    format!("Errors ({error_count})")
+                    format!("{} ({error_count})", tr.filter_errors())
                 } else {
-                    f.label().to_string()
+                    f.label(tr).to_string()
                 };
                 div()
                     .id(("q-filter", i))
@@ -82,7 +83,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_all_queue_enabled(true, cx);
                         }))
-                        .child("Check All"),
+                        .child(tr.check_all()),
                 )
                 .child(
                     div()
@@ -97,7 +98,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_all_queue_enabled(false, cx);
                         }))
-                        .child("Uncheck All"),
+                        .child(tr.uncheck_all()),
                 )
                 .when(error_count > 0 && !is_running, |el| {
                     el.child(
@@ -118,7 +119,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                                 this.retry_failed_items(None, cx);
                             }))
                             .child(icon_img("retry", 13.0))
-                            .child(format!("Retry ({error_count})")),
+                            .child(format!("{} ({error_count})", tr.retry())),
                     )
                 })
                 .when(!is_running && !app.queue.is_empty(), |el| {
@@ -135,7 +136,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.clear_queue(cx);
                             }))
-                            .child("Clear"),
+                            .child(tr.clear()),
                     )
                 }),
         );
@@ -154,10 +155,10 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text_muted)
         .child(div().w(px(20.0)).child(""))
-        .child(div().flex_1().child("File"))
-        .child(div().w(px(80.0)).child("Size"))
-        .child(div().w(px(108.0)).child("Action"))
-        .child(div().w(px(210.0)).child("Status / Checksum"))
+        .child(div().flex_1().child(tr.col_file()))
+        .child(div().w(px(80.0)).child(tr.col_size()))
+        .child(div().w(px(108.0)).child(tr.col_action()))
+        .child(div().w(px(210.0)).child(tr.col_status()))
         .child(div().w(px(52.0)).child(""));
 
     let list_body = if visible_count == 0 {
@@ -182,16 +183,16 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_secondary)
                     .child(if app.queue.is_empty() {
-                        "Drag files or folders here"
+                        tr.drag_files_here()
                     } else {
-                        "No files match this filter"
+                        "—"
                     }),
             )
             .child(
                 div()
                     .text_xs()
                     .text_color(theme.accent_teal)
-                    .child("Or click here / Source to browse and add files"),
+                    .child(tr.drag_files_sub()),
             )
             .into_any_element()
     } else {
@@ -201,7 +202,8 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
             visible_count,
             cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
                 let theme = this.theme();
-                let running = this.active_handle.is_some();
+                let tr = this.tr();
+                let running = this.is_active_job_running();
                 let mut rows = Vec::with_capacity(range.len());
 
                 for row_ix in range {
@@ -333,7 +335,12 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                                     .gap_1p5()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(icon_img(status_icon, 15.0))
+                                    .child(if status_icon == "file" {
+                                        let ext = item.source.extension().and_then(|e| e.to_str());
+                                        papirus_file_icon(ext, 16.0)
+                                    } else {
+                                        icon_img(status_icon, 15.0)
+                                    })
                                     .child(
                                         div()
                                             .flex_1()
@@ -362,7 +369,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(plan_color)
-                                    .child(item.planned_action.label()),
+                                    .child(tr.planned_action_label(&item.planned_action)),
                             )
                             .child(
                                 div()
