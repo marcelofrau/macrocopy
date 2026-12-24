@@ -1982,7 +1982,7 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                                         .text_base()
                                                         .font_weight(FontWeight::BOLD)
                                                         .text_color(theme.text_primary)
-                                                        .child("Macrocopy  0.1.0"),
+                                                        .child(concat!("Macrocopy  ", env!("CARGO_PKG_VERSION"))),
                                                 )
                                                 .child(
                                                     div()

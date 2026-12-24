@@ -1232,7 +1232,7 @@ impl MacrocopyApp {
     pub fn open_sample_error_preview(&mut self, cx: &mut Context<Self>) {
         let logs = if self.demo_mode {
             vec![
-                "[18:04:12] [INFO] [App] Macrocopy v0.1.0 started (windows / x86_64) — log: macrocopy.log".into(),
+                "[18:04:12] [INFO] [App] Macrocopy v1.0.0 started (windows / x86_64) — log: macrocopy.log".into(),
                 "[18:04:18] [INFO] [Transfer] Queued 7 file(s) -> D:\\Archives\\Lumon_Backup_2026".into(),
                 "[18:04:22] [OK] [Transfer] Verified ColdHarbor_4K_Master.mov [a83f9c02...] (4920ms)".into(),
                 "[18:04:25] [WARN] [ImageFlasher] Volume lock retry #1 on \\\\.\\E: (Retro SD 128GB)".into(),
@@ -1725,7 +1725,7 @@ impl MacrocopyApp {
                 error: None,
             },
             FileChecksumResult {
-                path: PathBuf::from(r"D:\Archives\Macrocopy_v0.1.0_Portable_x64.zip"),
+                path: PathBuf::from(r"D:\Archives\Macrocopy_v1.0.0_Portable_x64.zip"),
                 size: 14_820_352,
                 blake3: "1c7d94a8b2e50f36a91d4c82e7b305f1c8a2d94e6b107f3a5c8d2e91b407f6a2".into(),
                 sha256: "9b2f4c81e0a37d65c14b8e29f3a07d56e2c19b48a7f03d65e1c8b4a29f07d35e".into(),

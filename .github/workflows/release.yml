@@ -18,6 +18,7 @@ jobs:
   build:
     name: Build Portable (${{ matrix.artifact }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +31,7 @@ jobs:
             artifact: macrocopy-linux-x86_64
             bin: macrocopy
             archive: tar.gz
-          - os: macos-latest
+          - os: macos-14
             artifact: macrocopy-macos-aarch64
             bin: macrocopy
             archive: tar.gz
@@ -51,6 +52,9 @@ jobs:
             libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libfontconfig1-dev \
             libvulkan-dev pkg-config
 
+      - name: Run macrocopy-core unit tests
+        run: cargo test -p macrocopy-core --verbose
+
       - name: Build portable release binary
         run: cargo build --release -p macrocopy
 
@@ -60,13 +64,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/macrocopy.exe "dist/${{ matrix.artifact }}.exe"
-          Compress-Archive -Path target/release/macrocopy.exe, LICENSE, README.md -DestinationPath "dist/${{ matrix.artifact }}.zip"
+          Compress-Archive -Path target/release/macrocopy.exe, LICENSE, README.md, CHANGELOG.md -DestinationPath "dist/${{ matrix.artifact }}.zip"
 
       - name: Package Unix portable archive
         if: runner.os != 'Windows'
         run: |
-          mkdir -p dist
-          tar -czf "dist/${{ matrix.artifact }}.tar.gz" -C target/release "${{ matrix.bin }}" -C "$GITHUB_WORKSPACE" LICENSE README.md
+          mkdir -p dist stage
+          cp "target/release/${{ matrix.bin }}" "stage/${{ matrix.bin }}"
+          chmod +x "stage/${{ matrix.bin }}"
+          cp LICENSE README.md CHANGELOG.md stage/
+          tar -czf "dist/${{ matrix.artifact }}.tar.gz" -C stage .
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
@@ -80,6 +87,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
@@ -93,5 +102,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: "Macrocopy ${{ github.ref_name }}"
+          body_path: CHANGELOG.md
           generate_release_notes: true
           files: release-files/*

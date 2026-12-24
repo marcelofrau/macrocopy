@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/marcelofrau/macrocopy/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/marcelofrau/macrocopy?style=flat-square&label=Release&labelColor=0e1d2a&color=0d9488" /></a>
   <a href="https://github.com/marcelofrau/macrocopy/actions/workflows/ci.yml"><img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/marcelofrau/macrocopy/ci.yml?branch=main&style=flat-square&label=CI&labelColor=0e1d2a&logo=githubactions&logoColor=2dd4bf" /></a>
   <a href="LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/badge/License-GPL--3.0-0d9488?style=flat-square&labelColor=0e1d2a&logo=gnu&logoColor=2dd4bf" /></a>
   <img alt="Built with Rust & GPUI" src="https://img.shields.io/badge/Rust%20%2B%20GPUI-Portable%20Binary-1e6091?style=flat-square&labelColor=0e1d2a&logo=rust&logoColor=f59e0b" />
