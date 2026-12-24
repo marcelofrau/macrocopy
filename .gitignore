@@ -1,0 +1,11 @@
+/target
+/assets/raw
+**/*.rs.bk
+*.pdb
+*.log
+macrocopy.toml
+/portable
+/.vscode
+/.idea
+.DS_Store
+Thumbs.db

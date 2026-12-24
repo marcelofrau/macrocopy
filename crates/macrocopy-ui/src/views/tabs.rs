@@ -1,0 +1,863 @@
+//! Secondary tabs in the TeraCopy-inspired flat workspace:
+//! - `Activity & Graph`: animated MDR flow indicator, full-width GPU throughput chart, live transfer log
+//! - `Target`: destination overview, recent targets, and drive free-space meters
+//! - `Options`: flat preference panel (conflicts, hashing, post-copy, buffers, theme, portable config)
+
+use crate::app::{LogLevel, MacrocopyApp};
+use crate::assets::icon_img;
+use crate::widgets::throughput_chart::render_throughput_chart;
+
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, SharedString, div, ease_in_out,
+    prelude::*, px, relative, uniform_list,
+};
+use macrocopy_core::job::{ConflictPolicy, HashAlgorithm, PostCopyAction, ThemeMode};
+use macrocopy_core::telemetry::{format_bytes, format_duration, format_speed};
+use std::time::Duration;
+
+pub fn render_activity_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+    let theme = app.theme();
+    let is_running = app.active_handle.is_some();
+    let is_paused = app
+        .active_handle
+        .as_ref()
+        .map(|h| h.is_paused())
+        .unwrap_or(false);
+    let active_stream = is_running && !is_paused;
+    let log_count = app.activity_log.len();
+
+    let metrics_strip = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .py_2()
+        .px_4()
+        .border_b_1()
+        .border_color(theme.border)
+        .bg(theme.bg_panel)
+        .children(
+            [
+                (
+                    "CURRENT",
+                    format_speed(app.telemetry.current_speed_bps),
+                    theme.accent_teal,
+                ),
+                (
+                    "PEAK",
+                    format_speed(app.telemetry.peak_speed_bps),
+                    theme.accent_blue,
+                ),
+                (
+                    "AVERAGE",
+                    format_speed(app.telemetry.avg_speed_bps),
+                    theme.text_primary,
+                ),
+                (
+                    "ELAPSED",
+                    format_duration(app.telemetry.elapsed_secs),
+                    theme.text_secondary,
+                ),
+                (
+                    "ETA",
+                    app.telemetry
+                        .eta_secs
+                        .map(format_duration)
+                        .unwrap_or_else(|| "—".to_string()),
+                    theme.text_secondary,
+                ),
+                (
+                    "MEDIA",
+                    app.telemetry.media_profile.clone(),
+                    theme.accent_amber,
+                ),
+            ]
+            .into_iter()
+            .map(|(k, v, col)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.text_muted)
+                            .child(k),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(col)
+                            .child(v),
+                    )
+            }),
+        );
+
+    let flow_visualizer = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .px_4()
+        .py_2p5()
+        .border_b_1()
+        .border_color(theme.border)
+        .gap_4()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon_img("folder", 26.0))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text_primary)
+                        .child(format!("{} files", app.telemetry.files_total)),
+                ),
+        )
+        .child(
+            div()
+                .relative()
+                .flex()
+                .flex_1()
+                .items_center()
+                .h(px(20.0))
+                .rounded_full()
+                .bg(theme.bg_panel)
+                .border_1()
+                .border_color(theme.border)
+                .overflow_hidden()
+                .px_1()
+                .when(active_stream, |el| {
+                    el.child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(if app.telemetry.active_is_verifying {
+                                theme.accent_green
+                            } else {
+                                theme.accent_teal
+                            })
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.bg_app)
+                            .child(if app.telemetry.active_is_verifying {
+                                "VERIFY"
+                            } else {
+                                "04•71•88"
+                            })
+                            .with_animation(
+                                "activity-stream-pill",
+                                Animation::new(Duration::from_millis(1400))
+                                    .repeat()
+                                    .with_easing(ease_in_out),
+                                |pill, delta| pill.left(relative(delta * 0.82)),
+                            ),
+                    )
+                })
+                .when(!active_stream, |el| {
+                    el.justify_center().child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_muted)
+                            .child(app.telemetry.phase.label()),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon_img("bin", 26.0))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.accent_teal)
+                        .child(app.options.hash_algorithm.short_label()),
+                ),
+        );
+
+    let log_list = uniform_list(
+        "activity-log-list",
+        log_count,
+        cx.processor(|this, range: std::ops::Range<usize>, _window, _cx| {
+            let theme = this.theme();
+            let mut rows = Vec::with_capacity(range.len());
+            for ix in range {
+                // Show newest entries at the top
+                let rev_idx = this.activity_log.len().saturating_sub(1 + ix);
+                let Some(entry) = this.activity_log.get(rev_idx) else {
+                    continue;
+                };
+                let col = match entry.level {
+                    LogLevel::Info => theme.text_secondary,
+                    LogLevel::Success => theme.accent_green,
+                    LogLevel::Warn => theme.accent_amber,
+                    LogLevel::Error => theme.accent_red,
+                };
+                rows.push(
+                    div()
+                        .id(("log-row", ix))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .w_full()
+                        .h(px(24.0))
+                        .px_4()
+                        .bg(if ix % 2 == 1 {
+                            theme.bg_row_alt
+                        } else {
+                            theme.bg_app
+                        })
+                        .text_xs()
+                        .child(
+                            div()
+                                .w(px(64.0))
+                                .text_color(theme.text_muted)
+                                .child(entry.timestamp.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_color(col)
+                                .child(entry.message.clone()),
+                        ),
+                );
+            }
+            rows
+        }),
+    )
+    .size_full();
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .bg(theme.bg_app)
+        .overflow_hidden()
+        .child(metrics_strip)
+        .child(flow_visualizer)
+        .child(
+            div()
+                .w_full()
+                .p_4()
+                .border_b_1()
+                .border_color(theme.border)
+                .child(render_throughput_chart(
+                    &app.speed_history,
+                    170.0,
+                    active_stream,
+                    theme,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(28.0))
+                .px_4()
+                .bg(theme.bg_panel)
+                .border_b_1()
+                .border_color(theme.border)
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_muted)
+                .child(format!("Session Log ({log_count})"))
+                .child(
+                    div()
+                        .id("clear-log-btn")
+                        .cursor_pointer()
+                        .text_color(theme.text_secondary)
+                        .hover(|s| s.text_color(theme.text_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.activity_log.clear();
+                            cx.notify();
+                        }))
+                        .child("Clear Log"),
+                ),
+        )
+        .child(div().flex_1().min_h_0().w_full().child(log_list))
+        .into_any_element()
+}
+
+pub fn render_target_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+    let theme = app.theme();
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .bg(theme.bg_app)
+        .p_4()
+        .gap_5()
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.text_muted)
+                        .child("ACTIVE TARGET FOLDER"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .py_2()
+                        .px_3()
+                        .rounded_md()
+                        .bg(theme.bg_panel)
+                        .border_1()
+                        .border_color(theme.border_accent)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(icon_img("bin", 20.0))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.text_primary)
+                                        .child(app.destination.display().to_string()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("open-target-picker-tab-btn")
+                                .px_3()
+                                .py_1()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(theme.accent_teal)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .hover(|s| s.opacity(0.9))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_target_picker(window, cx);
+                                }))
+                                .child("Change Target..."),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.text_muted)
+                        .child("RECENT TARGETS"),
+                )
+                .when(app.config.recent_destinations.is_empty(), |el| {
+                    el.child(div().text_xs().text_color(theme.text_muted).child(
+                        "Select any folder in the left Explorer and click Target to save it here.",
+                    ))
+                })
+                .children(
+                    app.config
+                        .recent_destinations
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let path_clone = p.clone();
+                            let active = *p == app.destination;
+                            div()
+                                .id(("recent-tgt", i))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px_3()
+                                .py_1p5()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if active {
+                                    theme.bg_selected
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .hover(|s| s.bg(theme.bg_hover))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_destination(path_clone.clone(), cx);
+                                }))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(icon_img("folder", 15.0))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.text_primary)
+                                                .child(p.display().to_string()),
+                                        ),
+                                )
+                                .when(active, |e| {
+                                    e.child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.accent_teal)
+                                            .child("Active"),
+                                    )
+                                })
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.text_muted)
+                        .child("VOLUME FREE SPACE"),
+                )
+                .children(app.volumes.iter().enumerate().map(|(i, vol)| {
+                    let vpath = vol.path.clone();
+                    let used_frac = match (vol.total_bytes, vol.free_bytes) {
+                        (Some(t), Some(f)) if t > 0 => {
+                            ((t.saturating_sub(f)) as f64 / t as f64).clamp(0.0, 1.0) as f32
+                        }
+                        _ => 0.0,
+                    };
+                    let space_label = match (vol.free_bytes, vol.total_bytes) {
+                        (Some(f), Some(t)) => {
+                            format!("{} free of {}", format_bytes(f), format_bytes(t))
+                        }
+                        _ => "Mounted".to_string(),
+                    };
+                    div()
+                        .id(("vol-space", i))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px_3()
+                        .py_1p5()
+                        .cursor_pointer()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .hover(|s| s.bg(theme.bg_hover))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_target_picker(window, cx);
+                            this.target_picker_input = vpath.display().to_string();
+                            cx.notify();
+                        }))
+                        .child(icon_img("drive", 16.0))
+                        .child(
+                            div()
+                                .w(px(170.0))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.text_primary)
+                                .child(vol.label.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(px(6.0))
+                                .rounded_full()
+                                .bg(theme.bg_panel)
+                                .overflow_hidden()
+                                .child(div().h_full().w(relative(used_frac)).bg(
+                                    if used_frac > 0.9 {
+                                        theme.accent_red
+                                    } else {
+                                        theme.accent_teal
+                                    },
+                                )),
+                        )
+                        .child(
+                            div()
+                                .w(px(160.0))
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(space_label),
+                        )
+                })),
+        )
+        .into_any_element()
+}
+
+pub fn render_options_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+    let theme = app.theme();
+    let buffer_choices: [(&str, usize); 4] = [
+        ("1 MiB", 1024 * 1024),
+        ("4 MiB (Balanced)", 4 * 1024 * 1024),
+        ("8 MiB", 8 * 1024 * 1024),
+        ("16 MiB (NVMe)", 16 * 1024 * 1024),
+    ];
+
+    let row_section = |title: &'static str, content: AnyElement| {
+        div()
+            .flex()
+            .items_start()
+            .w_full()
+            .py_3()
+            .px_4()
+            .border_b_1()
+            .border_color(theme.border)
+            .gap_4()
+            .child(
+                div()
+                    .w(px(180.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text_secondary)
+                    .child(title),
+            )
+            .child(div().flex_1().child(content))
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .bg(theme.bg_app)
+        .overflow_hidden()
+        .child(row_section(
+            "Conflict Handling",
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1p5()
+                .children(ConflictPolicy::all().iter().enumerate().map(|(i, &pol)| {
+                    let active = app.options.conflict_policy == pol;
+                    div()
+                        .id(("opt-conf", i))
+                        .px_2p5()
+                        .py_1()
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .bg(if active {
+                            theme.accent_teal_soft
+                        } else {
+                            theme.bg_panel
+                        })
+                        .border_1()
+                        .border_color(if active {
+                            theme.accent_teal
+                        } else {
+                            theme.border
+                        })
+                        .text_xs()
+                        .text_color(if active {
+                            theme.accent_teal
+                        } else {
+                            theme.text_primary
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.active_handle.is_none() {
+                                this.options.conflict_policy = pol;
+                                this.replan_current_queue();
+                                this.persist_config();
+                                cx.notify();
+                            }
+                        }))
+                        .child(pol.label())
+                }))
+                .into_any_element(),
+        ))
+        .child(row_section(
+            "Integrity Verification",
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1p5()
+                .children(HashAlgorithm::all().iter().enumerate().map(|(i, &algo)| {
+                    let active = app.options.hash_algorithm == algo;
+                    div()
+                        .id(("opt-hash", i))
+                        .px_2p5()
+                        .py_1()
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .bg(if active {
+                            theme.accent_teal_soft
+                        } else {
+                            theme.bg_panel
+                        })
+                        .border_1()
+                        .border_color(if active {
+                            theme.accent_teal
+                        } else {
+                            theme.border
+                        })
+                        .text_xs()
+                        .text_color(if active {
+                            theme.accent_green
+                        } else {
+                            theme.text_primary
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.active_handle.is_none() {
+                                this.options.hash_algorithm = algo;
+                                this.persist_config();
+                                cx.notify();
+                            }
+                        }))
+                        .child(algo.label())
+                }))
+                .into_any_element(),
+        ))
+        .child(row_section(
+            "After Transfer Completes",
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1p5()
+                .children(PostCopyAction::all().iter().enumerate().map(|(i, &act)| {
+                    let active = app.options.post_copy_action == act;
+                    div()
+                        .id(("opt-post", i))
+                        .px_2p5()
+                        .py_1()
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .bg(if active {
+                            theme.accent_teal_soft
+                        } else {
+                            theme.bg_panel
+                        })
+                        .border_1()
+                        .border_color(if active {
+                            theme.accent_teal
+                        } else {
+                            theme.border
+                        })
+                        .text_xs()
+                        .text_color(theme.text_primary)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.options.post_copy_action = act;
+                            this.persist_config();
+                            cx.notify();
+                        }))
+                        .child(act.label())
+                }))
+                .into_any_element(),
+        ))
+        .child(row_section(
+            "Pipeline Buffer Size",
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1p5()
+                .children(
+                    buffer_choices
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &(label, bytes))| {
+                            let active = app.options.buffer_size == bytes;
+                            div()
+                                .id(("opt-buf", i))
+                                .px_2p5()
+                                .py_1()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if active {
+                                    theme.accent_teal_soft
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_1()
+                                .border_color(if active {
+                                    theme.accent_teal
+                                } else {
+                                    theme.border
+                                })
+                                .text_xs()
+                                .text_color(theme.text_primary)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.options.buffer_size = bytes;
+                                    this.persist_config();
+                                    cx.notify();
+                                }))
+                                .child(label)
+                        }),
+                )
+                .into_any_element(),
+        ))
+        .child(row_section(
+            "Safety & Metadata",
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .id("opt-part-toggle")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.options.use_temp_part_file = !this.options.use_temp_part_file;
+                            this.persist_config();
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(14.0))
+                                .h(px(14.0))
+                                .rounded_sm()
+                                .bg(if app.options.use_temp_part_file {
+                                    theme.accent_teal
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_1()
+                                .border_color(theme.border_accent)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .child(if app.options.use_temp_part_file {
+                                    "x"
+                                } else {
+                                    ""
+                                }),
+                        )
+                        .child(
+                            div().text_xs().text_color(theme.text_primary).child(
+                                "Atomic temporary `.macrocopy.part` write before final rename",
+                            ),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("opt-mtime-toggle")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.options.preserve_timestamps = !this.options.preserve_timestamps;
+                            this.persist_config();
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(14.0))
+                                .h(px(14.0))
+                                .rounded_sm()
+                                .bg(if app.options.preserve_timestamps {
+                                    theme.accent_teal
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_1()
+                                .border_color(theme.border_accent)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .child(if app.options.preserve_timestamps {
+                                    "x"
+                                } else {
+                                    ""
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_primary)
+                                .child("Preserve original file modification timestamps"),
+                        ),
+                )
+                .into_any_element(),
+        ))
+        .child(row_section(
+            "Appearance & Portable",
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div().flex().gap_1p5().children(
+                        [
+                            ThemeMode::LumonDark,
+                            ThemeMode::XpDaylight,
+                            ThemeMode::MdrTerminal,
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, mode)| {
+                            let active = app.theme_mode == mode;
+                            div()
+                                .id(("opt-theme", i))
+                                .px_2p5()
+                                .py_1()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(if active {
+                                    theme.accent_teal_soft
+                                } else {
+                                    theme.bg_panel
+                                })
+                                .border_1()
+                                .border_color(if active {
+                                    theme.accent_teal
+                                } else {
+                                    theme.border
+                                })
+                                .text_xs()
+                                .text_color(theme.text_primary)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.theme_mode = mode;
+                                    this.persist_config();
+                                    cx.notify();
+                                }))
+                                .child(mode.label())
+                        }),
+                    ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child(SharedString::from(format!(
+                            "Portable config saved at: {}",
+                            app.config_path.display()
+                        ))),
+                )
+                .into_any_element(),
+        ))
+        .into_any_element()
+}

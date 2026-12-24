@@ -1,0 +1,979 @@
+//! Modal dialogs: Interactive Conflict Resolver, Post-Copy Countdown Banner,
+//! and the flagship About Macrocopy dialog (with GPL-3.0 Legal Notice).
+
+use crate::app::{MacrocopyApp, PendingConflict, TreeRowKind};
+use crate::assets::{branding_img, icon_img};
+use crate::theme::Theme;
+
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, KeyDownEvent, SharedString,
+    bounce, div, ease_in_out, prelude::*, px, rgba, uniform_list,
+};
+use macrocopy_core::engine::ConflictDecision;
+use macrocopy_core::job::PostCopyAction;
+use macrocopy_core::telemetry::format_bytes;
+use std::path::Path;
+use std::time::Duration;
+
+pub fn render_post_action_banner(
+    action: PostCopyAction,
+    secs_left: u8,
+    theme: Theme,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .px_4()
+        .py_1p5()
+        .bg(theme.accent_amber)
+        .text_color(theme.bg_app)
+        .text_xs()
+        .font_weight(FontWeight::BOLD)
+        .child(format!(
+            "Transfer complete! Executing \"{}\" in {}s...",
+            action.label(),
+            secs_left
+        ))
+        .child(
+            div()
+                .id("cancel-post-action-btn")
+                .px_2p5()
+                .py_0p5()
+                .rounded_sm()
+                .cursor_pointer()
+                .bg(theme.bg_app)
+                .text_color(theme.text_primary)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.post_action_countdown = None;
+                    this.status_banner = Some("Post-copy power action cancelled.".to_string());
+                    cx.notify();
+                }))
+                .child("Cancel"),
+        )
+        .into_any_element()
+}
+
+pub fn render_conflict_modal(
+    conflict: PendingConflict,
+    theme: Theme,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    let apply_all = conflict.apply_to_all;
+
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x040b12cc))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .w(px(520.0))
+                .rounded_lg()
+                .bg(theme.bg_panel)
+                .border_1()
+                .border_color(theme.accent_amber)
+                .shadow_lg()
+                .p_5()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(icon_img("error", 28.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.text_primary)
+                                        .child("File Already Exists at Destination"),
+                                )
+                                .child(
+                                    div().text_xs().text_color(theme.text_muted).child(
+                                        "Choose how Macrocopy should resolve this collision.",
+                                    ),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .py_2()
+                        .border_t_1()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .text_xs()
+                        .child(
+                            div()
+                                .flex()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.accent_teal)
+                                        .child("SOURCE"),
+                                )
+                                .child(format_bytes(conflict.source_size)),
+                        )
+                        .child(
+                            div()
+                                .text_color(theme.text_primary)
+                                .child(conflict.source.display().to_string()),
+                        )
+                        .child(
+                            div()
+                                .pt_2()
+                                .flex()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.accent_amber)
+                                        .child("EXISTING TARGET"),
+                                )
+                                .child(format_bytes(conflict.dest_size)),
+                        )
+                        .child(
+                            div()
+                                .text_color(theme.text_primary)
+                                .child(conflict.destination.display().to_string()),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("conflict-apply-all")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(c) = &mut this.pending_conflict {
+                                c.apply_to_all = !c.apply_to_all;
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(14.0))
+                                .h(px(14.0))
+                                .rounded_sm()
+                                .bg(if apply_all {
+                                    theme.accent_teal
+                                } else {
+                                    theme.bg_app
+                                })
+                                .border_1()
+                                .border_color(theme.border_accent)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .child(if apply_all { "x" } else { "" }),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child("Apply to all remaining conflicts"),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("conflict-skip-btn")
+                                .px_3()
+                                .py_1p5()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text_primary)
+                                .hover(|s| s.bg(theme.bg_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.resolve_active_conflict(ConflictDecision::Skip, cx);
+                                }))
+                                .child("Skip"),
+                        )
+                        .child(
+                            div()
+                                .id("conflict-rename-btn")
+                                .px_3()
+                                .py_1p5()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.accent_blue)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.resolve_active_conflict(ConflictDecision::Rename, cx);
+                                }))
+                                .child("Auto-Rename"),
+                        )
+                        .child(
+                            div()
+                                .id("conflict-overwrite-btn")
+                                .px_4()
+                                .py_1p5()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.accent_amber)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.bg_app)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.resolve_active_conflict(ConflictDecision::Overwrite, cx);
+                                }))
+                                .child("Overwrite"),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+pub fn render_target_picker_modal(
+    app: &MacrocopyApp,
+    cx: &mut Context<MacrocopyApp>,
+) -> AnyElement {
+    let theme = app.theme();
+    let draft = app.target_picker_input.trim().trim_matches('"');
+    let (hint_text, hint_color) = if let Some(err) = &app.target_picker_error {
+        (err.clone(), theme.accent_red)
+    } else if draft.is_empty() {
+        (
+            "Type a path, paste (Ctrl+V), or pick a folder below.".to_string(),
+            theme.text_muted,
+        )
+    } else {
+        let p = Path::new(draft);
+        if p.is_dir() {
+            ("Existing folder — ready".to_string(), theme.accent_green)
+        } else if p.is_file() {
+            (
+                "Points to a file — please specify a folder".to_string(),
+                theme.accent_red,
+            )
+        } else {
+            (
+                "Folder does not exist yet — Macrocopy will create it on confirm".to_string(),
+                theme.accent_amber,
+            )
+        }
+    };
+
+    let tree_count = app.tree_rows.len();
+    let popup_tree = uniform_list(
+        "target-picker-tree",
+        tree_count,
+        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+            let theme = this.theme();
+            let draft_path = Path::new(this.target_picker_input.trim().trim_matches('"'));
+            let mut rows = Vec::with_capacity(range.len());
+
+            for ix in range {
+                let Some(node) = this.tree_rows.get(ix) else {
+                    continue;
+                };
+                match &node.kind {
+                    TreeRowKind::SectionHeader(title) => {
+                        rows.push(
+                            div()
+                                .id(("tp-sec", ix))
+                                .flex()
+                                .items_center()
+                                .w_full()
+                                .h(px(22.0))
+                                .px_3()
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.text_muted)
+                                .child(title.clone()),
+                        );
+                    }
+                    TreeRowKind::Folder {
+                        path,
+                        label,
+                        depth,
+                        expanded,
+                        icon_key,
+                        meta_hint,
+                    } => {
+                        let selected = draft_path == path.as_path();
+                        let toggle_path = path.clone();
+                        let pick_path = path.clone();
+                        let indent = 10.0 + (*depth as f32) * 14.0;
+
+                        rows.push(
+                            div()
+                                .id(("tp-row", ix))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .w_full()
+                                .h(px(26.0))
+                                .pl(px(indent))
+                                .pr_3()
+                                .gap_1p5()
+                                .bg(if selected {
+                                    theme.bg_selected
+                                } else {
+                                    theme.bg_app
+                                })
+                                .hover(|s| s.bg(theme.bg_hover))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .id(("tp-exp", ix))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .w(px(16.0))
+                                                .h(px(18.0))
+                                                .rounded_sm()
+                                                .cursor_pointer()
+                                                .text_xs()
+                                                .text_color(theme.text_muted)
+                                                .hover(|s| s.bg(theme.bg_elevated))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.toggle_tree_expand(
+                                                        toggle_path.clone(),
+                                                        cx,
+                                                    );
+                                                }))
+                                                .child(if *expanded { "▾" } else { "▸" }),
+                                        )
+                                        .child(icon_img(icon_key, 15.0))
+                                        .child(
+                                            div()
+                                                .id(("tp-pick", ix))
+                                                .flex_1()
+                                                .min_w_0()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .cursor_pointer()
+                                                .text_xs()
+                                                .font_weight(if selected {
+                                                    FontWeight::BOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                                .text_color(if selected {
+                                                    theme.accent_teal
+                                                } else {
+                                                    theme.text_primary
+                                                })
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.target_picker_input =
+                                                            pick_path.display().to_string();
+                                                        this.target_picker_error = None;
+                                                        window.focus(&this.target_picker_focus, cx);
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                                .child(label.clone()),
+                                        ),
+                                )
+                                .when_some(meta_hint.clone(), |el, hint| {
+                                    el.child(
+                                        div().text_xs().text_color(theme.text_muted).child(hint),
+                                    )
+                                }),
+                        );
+                    }
+                }
+            }
+            rows
+        }),
+    )
+    .size_full();
+
+    div()
+        .id("target-picker-backdrop")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x040b12cc))
+        .track_focus(&app.target_picker_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            this.handle_target_picker_key(event, window, cx);
+        }))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .w(px(620.0))
+                .h(px(520.0))
+                .rounded_xl()
+                .bg(theme.bg_panel)
+                .border_1()
+                .border_color(theme.border_accent)
+                .shadow_lg()
+                .overflow_hidden()
+                .child(
+                    // Header
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_4()
+                        .py_3()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(icon_img("bin", 20.0))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.text_primary)
+                                        .child("Choose Destination Folder"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child("Type path • Ctrl+V Paste • Enter Confirm • Esc Close"),
+                        ),
+                )
+                .child(
+                    // Editable Path Input Bar
+                    div()
+                        .flex()
+                        .flex_col()
+                        .px_4()
+                        .py_3()
+                        .gap_1p5()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id("target-path-input-box")
+                                        .flex()
+                                        .flex_1()
+                                        .items_center()
+                                        .h(px(34.0))
+                                        .px_2p5()
+                                        .rounded_md()
+                                        .bg(theme.bg_app)
+                                        .border_1()
+                                        .border_color(theme.accent_teal)
+                                        .overflow_hidden()
+                                        .cursor_text()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            window.focus(&this.target_picker_focus, cx);
+                                        }))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(if app.target_picker_input.is_empty() {
+                                                    theme.text_muted
+                                                } else {
+                                                    theme.text_primary
+                                                })
+                                                .whitespace_nowrap()
+                                                .child(if app.target_picker_input.is_empty() {
+                                                    "Type or paste destination path (e.g. D:\\Backups\\Photos)".to_string()
+                                                } else {
+                                                    app.target_picker_input.clone()
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(2.0))
+                                                .h(px(14.0))
+                                                .ml_0p5()
+                                                .bg(theme.accent_teal)
+                                                .with_animation(
+                                                    "input-caret-blink",
+                                                    Animation::new(Duration::from_millis(650))
+                                                        .repeat()
+                                                        .with_easing(bounce(ease_in_out)),
+                                                    |el, d| el.opacity(d),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("tp-paste-btn")
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(theme.bg_card)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .text_color(theme.text_secondary)
+                                        .hover(|s| {
+                                            s.bg(theme.bg_hover).text_color(theme.text_primary)
+                                        })
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            if let Some(clip) = cx
+                                                .read_from_clipboard()
+                                                .and_then(|item| item.text())
+                                            {
+                                                this.target_picker_input =
+                                                    clip.trim().replace(['\r', '\n'], "");
+                                                this.target_picker_error = None;
+                                                window.focus(&this.target_picker_focus, cx);
+                                                cx.notify();
+                                            }
+                                        }))
+                                        .child("Paste"),
+                                )
+                                .child(
+                                    div()
+                                        .id("tp-clear-btn")
+                                        .px_2()
+                                        .py_1p5()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(theme.bg_card)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .text_color(theme.text_muted)
+                                        .hover(|s| {
+                                            s.bg(theme.bg_hover).text_color(theme.text_primary)
+                                        })
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.target_picker_input.clear();
+                                            this.target_picker_error = None;
+                                            window.focus(&this.target_picker_focus, cx);
+                                            cx.notify();
+                                        }))
+                                        .child("Clear"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(hint_color)
+                                .child(hint_text),
+                        ),
+                )
+                .when(!app.config.recent_destinations.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .px_4()
+                            .py_2()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.text_muted)
+                                    .mr_1()
+                                    .child("Recent:"),
+                            )
+                            .children(
+                                app.config
+                                    .recent_destinations
+                                    .iter()
+                                    .take(4)
+                                    .enumerate()
+                                    .map(|(i, p)| {
+                                        let p_str = p.display().to_string();
+                                        let short = p
+                                            .file_name()
+                                            .map(|n| n.to_string_lossy().into_owned())
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or_else(|| p_str.clone());
+                                        div()
+                                            .id(("tp-recent", i))
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .cursor_pointer()
+                                            .bg(theme.bg_card)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .text_xs()
+                                            .text_color(theme.text_secondary)
+                                            .hover(|s| {
+                                                s.bg(theme.bg_hover)
+                                                    .text_color(theme.text_primary)
+                                            })
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.target_picker_input = p_str.clone();
+                                                this.target_picker_error = None;
+                                                window.focus(&this.target_picker_focus, cx);
+                                                cx.notify();
+                                            }))
+                                            .child(short)
+                                    }),
+                            ),
+                    )
+                })
+                .child(
+                    // Folder TreeView inside popup
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .bg(theme.bg_app)
+                        .overflow_hidden()
+                        .child(popup_tree),
+                )
+                .when(app.creating_new_folder, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .bg(theme.bg_elevated)
+                            .border_t_1()
+                            .border_color(theme.border_accent)
+                            .child(icon_img("folder", 15.0))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_secondary)
+                                    .child("New folder:"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .items_center()
+                                    .h(px(26.0))
+                                    .px_2()
+                                    .rounded_sm()
+                                    .bg(theme.bg_app)
+                                    .border_1()
+                                    .border_color(theme.accent_teal)
+                                    .text_xs()
+                                    .text_color(theme.text_primary)
+                                    .child(if app.new_folder_name.is_empty() {
+                                        "Type folder name and press Enter...".to_string()
+                                    } else {
+                                        app.new_folder_name.clone()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("tp-create-folder-ok")
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .cursor_pointer()
+                                    .bg(theme.accent_green)
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.bg_app)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.confirm_new_folder(window, cx);
+                                    }))
+                                    .child("Create"),
+                            )
+                            .child(
+                                div()
+                                    .id("tp-create-folder-cancel")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .cursor_pointer()
+                                    .text_xs()
+                                    .text_color(theme.text_muted)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.creating_new_folder = false;
+                                        this.new_folder_name.clear();
+                                        cx.notify();
+                                    }))
+                                    .child("Cancel"),
+                            ),
+                    )
+                })
+                .child(
+                    // Footer buttons
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_4()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .child(
+                            div()
+                                .id("tp-new-folder-btn")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .px_2p5()
+                                .py_1p5()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.text_primary)
+                                .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start_new_folder_prompt(window, cx);
+                                }))
+                                .child(icon_img("folder", 14.0))
+                                .child("+ New Folder"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id("tp-cancel-btn")
+                                        .px_3()
+                                        .py_1p5()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(theme.bg_card)
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_xs()
+                                        .text_color(theme.text_secondary)
+                                        .hover(|s| {
+                                            s.bg(theme.bg_hover).text_color(theme.text_primary)
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.close_target_picker(cx);
+                                        }))
+                                        .child("Cancel"),
+                                )
+                                .child(
+                                    div()
+                                        .id("tp-confirm-btn")
+                                        .px_4()
+                                        .py_1p5()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(theme.accent_teal)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.bg_app)
+                                        .hover(|s| s.opacity(0.9))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm_target_picker(cx);
+                                        }))
+                                        .child("Set Target Folder"),
+                                ),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+    let theme = app.theme();
+
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x040b12d8))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .w(px(620.0))
+                .rounded_xl()
+                .bg(theme.bg_panel)
+                .border_1()
+                .border_color(theme.border_accent)
+                .shadow_lg()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(230.0))
+                        .bg(theme.bg_app)
+                        .overflow_hidden()
+                        .child(branding_img("social-preview.png").w_full().h_full()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .p_5()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_3()
+                                        .child(
+                                            branding_img("app-icon.png")
+                                                .w(px(44.0))
+                                                .h(px(44.0)),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .child(
+                                                    div()
+                                                        .text_base()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(theme.text_primary)
+                                                        .child("Macrocopy  0.1.0"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(theme.accent_teal)
+                                                        .child("Precision file transfer, refined."),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .px_2p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(theme.accent_teal_soft)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.accent_teal)
+                                        .child("GNU GPL-3.0"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child(
+                                    "Free, portable, cross-platform file transfer & one-way sync manager engineered in Rust and GPUI. Built for high-throughput disk I/O, on-the-fly BLAKE3/xxHash3/SHA-256 verification, and consistent Explorer-free file browsing across Windows, Linux, and macOS.",
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .py_2()
+                                .border_t_1()
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .children(
+                                    [
+                                        ("Engine", "Rust Double-Buffered Pipeline • NTFS Pre-Alloc • SSD/HDD Auto-Tune"),
+                                        ("Renderer", "GPUI 0.3 Native GPU (DirectX / Metal / Vulkan)"),
+                                        ("Verification", "BLAKE3 • xxHash3 • SHA-256 (on-the-fly source + destination readback)"),
+                                        ("Portable Config", &app.config_path.display().to_string()),
+                                    ]
+                                    .into_iter()
+                                    .map(|(k, v)| {
+                                        div()
+                                            .flex()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .w(px(110.0))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(theme.text_muted)
+                                                    .child(k),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .text_color(theme.text_primary)
+                                                    .child(v.to_string()),
+                                            )
+                                    }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(SharedString::from(
+                                    "Copyright (C) 2026 Macrocopy Contributors. Licensed under GNU GPL v3.0 or later — comes with ABSOLUTELY NO WARRANTY.",
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .child(
+                                    div()
+                                        .id("close-about-btn")
+                                        .px_4()
+                                        .py_1p5()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(theme.accent_teal)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme.bg_app)
+                                        .hover(|s| s.opacity(0.9))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_about = false;
+                                            cx.notify();
+                                        }))
+                                        .child("Close"),
+                                ),
+                        ),
+                ),
+        )
+        .into_any_element()
+}

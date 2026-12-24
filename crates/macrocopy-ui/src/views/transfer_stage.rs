@@ -1,0 +1,543 @@
+//! Flat hairline-separated TeraCopy-inspired command header & animated progress strip.
+//! Zero nested card boxes: clean information hierarchy, direct action buttons, live telemetry.
+
+use crate::app::MacrocopyApp;
+use crate::assets::icon_img;
+
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, SharedString, bounce, div,
+    ease_in_out, prelude::*, px, relative,
+};
+use macrocopy_core::job::TransferMode;
+use macrocopy_core::planner::summarize_plan;
+use macrocopy_core::telemetry::{TransferPhase, format_bytes, format_duration, format_speed};
+use std::time::Duration;
+
+pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) -> AnyElement {
+    let theme = app.theme();
+    let plan = summarize_plan(&app.queue);
+    let is_running = app.is_active_job_running();
+    let is_paused = is_running
+        && app
+            .active_handle
+            .as_ref()
+            .map(|h| h.is_paused())
+            .unwrap_or(false);
+
+    let overall_pct = if is_running || app.last_summary.is_some() {
+        app.telemetry.overall_fraction()
+    } else {
+        0.0
+    };
+
+    let phase = app.telemetry.phase;
+    let phase_color = match phase {
+        TransferPhase::Running => theme.accent_teal,
+        TransferPhase::Verifying => theme.accent_green,
+        TransferPhase::Paused | TransferPhase::AwaitingConflict => theme.accent_amber,
+        TransferPhase::Completed => theme.accent_green,
+        TransferPhase::CompletedWithErrors | TransferPhase::Cancelled => theme.accent_red,
+        _ => theme.text_muted,
+    };
+
+    let source_summary = if plan.total_files == 0 {
+        "No files added — click Source or drag & drop here".to_string()
+    } else {
+        format!(
+            "{} enabled of {} file(s)  •  {} transfer, {} skip{}",
+            plan.enabled_files,
+            plan.total_files,
+            plan.copy_count + plan.update_count + plan.rename_count,
+            plan.skip_count,
+            if plan.conflict_count > 0 {
+                format!(", {} conflict", plan.conflict_count)
+            } else {
+                String::new()
+            }
+        )
+    };
+
+    let files_counter = format!(
+        "{} / {}",
+        app.telemetry.files_done,
+        app.telemetry.files_total.max(plan.enabled_files)
+    );
+    let bytes_counter = format!(
+        "{} / {}",
+        format_bytes(app.telemetry.bytes_done),
+        format_bytes(app.telemetry.bytes_total.max(plan.enabled_bytes))
+    );
+
+    let right_metrics = div()
+        .flex()
+        .flex_col()
+        .items_end()
+        .justify_center()
+        .gap_0p5()
+        .flex_shrink_0()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if is_running {
+                            theme.accent_teal
+                        } else {
+                            theme.text_secondary
+                        })
+                        .child(if is_running {
+                            format_speed(app.telemetry.current_speed_bps)
+                        } else {
+                            phase.label().to_string()
+                        }),
+                )
+                .child(div().text_color(theme.text_muted).child(files_counter)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .text_color(theme.text_muted)
+                .when_some(app.telemetry.eta_secs.filter(|_| is_running), |el, eta| {
+                    el.child(format!("ETA {}", format_duration(eta)))
+                })
+                .child(bytes_counter),
+        );
+
+    // Row 1: Source & Target clean rows (TeraCopy-style compact grid, zero nested cards)
+    let source_target_block = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .gap_4()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("header-source-btn")
+                                .w(px(62.0))
+                                .px_2()
+                                .py_0p5()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text_primary)
+                                .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_source_picker(cx);
+                                }))
+                                .child("Source"),
+                        )
+                        .child(
+                            div()
+                                .id("header-source-link")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .flex_1()
+                                .min_w_0()
+                                .cursor_pointer()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .hover(|s| s.bg(theme.bg_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_source_picker(cx);
+                                }))
+                                .child(icon_img("folder", 14.0))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_xs()
+                                        .text_color(if plan.total_files > 0 {
+                                            theme.text_primary
+                                        } else {
+                                            theme.text_muted
+                                        })
+                                        .child(source_summary),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("header-target-btn")
+                                .w(px(62.0))
+                                .px_2()
+                                .py_0p5()
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .bg(theme.bg_card)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text_primary)
+                                .hover(|s| s.bg(theme.bg_hover).border_color(theme.accent_teal))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_target_picker(window, cx);
+                                }))
+                                .child("Target"),
+                        )
+                        .child(
+                            div()
+                                .id("header-target-link")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .flex_1()
+                                .min_w_0()
+                                .cursor_pointer()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .hover(|s| s.bg(theme.bg_hover))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_target_picker(window, cx);
+                                }))
+                                .child(icon_img("bin", 14.0))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.accent_teal)
+                                        .child(app.destination.display().to_string()),
+                                ),
+                        ),
+                ),
+        )
+        .child(right_metrics);
+
+    // Row 2: Action Command Bar (Mode segment + Primary Start/Pause/Stop + Hash/Conflict pill)
+    let command_bar = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                // Mode buttons (TeraCopy-style direct horizontal strip)
+                .children(TransferMode::all().iter().enumerate().map(|(i, &mode)| {
+                    let selected = app.options.mode == mode;
+                    let icon_key = match mode {
+                        TransferMode::Copy => "copy",
+                        TransferMode::Move => "move",
+                        TransferMode::OneWaySyncAdditive | TransferMode::OneWaySyncUpdate => "sync",
+                    };
+                    div()
+                        .id(("cmd-mode", i))
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(if selected {
+                            theme.accent_teal_soft
+                        } else {
+                            theme.bg_card
+                        })
+                        .border_1()
+                        .border_color(if selected {
+                            theme.accent_teal
+                        } else {
+                            theme.border
+                        })
+                        .text_xs()
+                        .font_weight(if selected {
+                            FontWeight::BOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(if selected {
+                            theme.accent_teal
+                        } else {
+                            theme.text_primary
+                        })
+                        .hover(|s| s.bg(theme.bg_hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_mode(mode, cx);
+                        }))
+                        .child(icon_img(icon_key, 15.0))
+                        .child(mode.label())
+                }))
+                .child(div().w(px(6.0)))
+                // Primary Execute / Pause / Stop
+                .when(!is_running, |el| {
+                    el.child(
+                        div()
+                            .id("cmd-start-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_3p5()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .bg(theme.accent_green)
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.bg_app)
+                            .hover(|s| s.opacity(0.9))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.start_full_queue(cx);
+                            }))
+                            .child(icon_img("play", 15.0))
+                            .child("Start"),
+                    )
+                })
+                .when(is_running, |el| {
+                    el.child(
+                        div()
+                            .id("cmd-pause-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .bg(theme.accent_amber)
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.bg_app)
+                            .hover(|s| s.opacity(0.9))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_pause(cx);
+                            }))
+                            .child(icon_img(if is_paused { "play" } else { "pause" }, 15.0))
+                            .child(if is_paused { "Resume" } else { "Pause" }),
+                    )
+                    .child(
+                        div()
+                            .id("cmd-stop-btn")
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .bg(theme.accent_red)
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.bg_app)
+                            .hover(|s| s.opacity(0.9))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cancel_transfer(cx);
+                            }))
+                            .child(icon_img("stop", 15.0))
+                            .child("Stop"),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    div()
+                        .id("cmd-conflict-btn")
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(theme.bg_card)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_xs()
+                        .text_color(theme.text_secondary)
+                        .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cycle_conflict_policy(cx);
+                        }))
+                        .child(SharedString::from(app.options.conflict_policy.label())),
+                )
+                .child(
+                    div()
+                        .id("cmd-hash-btn")
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(theme.bg_card)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.accent_green)
+                        .hover(|s| s.bg(theme.bg_hover))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cycle_hash_algo(cx);
+                        }))
+                        .child(icon_img("verify", 14.0))
+                        .child(app.options.hash_algorithm.short_label()),
+                ),
+        );
+
+    // Row 3: Sleek Animated Progress Ribbon (compact & living!)
+    let active_stream = is_running && !is_paused;
+    let progress_ribbon = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_1()
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(6.0))
+                .rounded_full()
+                .bg(theme.bg_app)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(overall_pct.clamp(0.0, 1.0)))
+                        .rounded_full()
+                        .bg(if app.telemetry.active_is_verifying {
+                            theme.accent_green
+                        } else {
+                            theme.accent_teal
+                        }),
+                )
+                .when(active_stream, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(72.0))
+                            .rounded_full()
+                            .bg(gpui::rgba(0xffffff55))
+                            .with_animation(
+                                "progress-ribbon-shimmer",
+                                Animation::new(Duration::from_millis(1300))
+                                    .repeat()
+                                    .with_easing(ease_in_out),
+                                |bar, delta| bar.left(relative(delta)),
+                            ),
+                    )
+                }),
+        )
+        .when(is_running || app.last_summary.is_some(), |el| {
+            el.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_xs()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .min_w_0()
+                            .child(if active_stream {
+                                div()
+                                    .w(px(7.0))
+                                    .h(px(7.0))
+                                    .rounded_full()
+                                    .bg(phase_color)
+                                    .with_animation(
+                                        "live-dot",
+                                        Animation::new(Duration::from_millis(850))
+                                            .repeat()
+                                            .with_easing(bounce(ease_in_out)),
+                                        |d, delta| d.opacity(0.25 + 0.75 * delta),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .w(px(7.0))
+                                    .h(px(7.0))
+                                    .rounded_full()
+                                    .bg(phase_color)
+                                    .into_any_element()
+                            })
+                            .child(
+                                div()
+                                    .text_color(theme.text_secondary)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(if !app.telemetry.active_file_name.is_empty() {
+                                        format!(
+                                            "{}: {} ({} / {})",
+                                            if app.telemetry.active_is_verifying {
+                                                "Verifying"
+                                            } else {
+                                                "Copying"
+                                            },
+                                            app.telemetry.active_file_name,
+                                            format_bytes(app.telemetry.active_file_done),
+                                            format_bytes(app.telemetry.active_file_total),
+                                        )
+                                    } else {
+                                        phase.label().to_string()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.text_muted)
+                            .child(format!("{:.1}%", overall_pct * 100.0)),
+                    ),
+            )
+        });
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .px_4()
+        .py_3()
+        .gap_2p5()
+        .bg(theme.bg_panel)
+        .border_b_1()
+        .border_color(theme.border)
+        .child(source_target_block)
+        .child(command_bar)
+        .child(progress_ribbon)
+        .into_any_element()
+}

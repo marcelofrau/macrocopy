@@ -1,0 +1,24 @@
+# Macrocopy Cargo Workspace
+[workspace]
+resolver = "2"
+members = [
+    "crates/macrocopy-core",
+    "crates/macrocopy-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Macrocopy Contributors"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/marcelofrau/macrocopy"
+description = "Blazing-fast, portable, cross-platform file copy, move, and one-way sync manager built with Rust and GPUI."
+keywords = ["file-copy", "teracopy", "sync", "gpui", "utility"]
+categories = ["filesystem", "gui"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

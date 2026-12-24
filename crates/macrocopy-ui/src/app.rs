@@ -1,0 +1,1641 @@
+//! Root state & controller for Macrocopy's multi-job TeraCopy-inspired GPUI application.
+
+use crate::assets::{branding_img, icon_img};
+use crate::theme::Theme;
+use crate::views::{jobs_sidebar, modals, queue_panel, source_picker_modal, tabs, transfer_stage};
+
+use gpui::{
+    Context, ExternalPaths, FocusHandle, FontWeight, KeyDownEvent, SharedString, Window, div,
+    prelude::*, px,
+};
+use macrocopy_core::browser::{
+    Bookmark, BrowserEntry, VolumeInfo, list_bookmarks, list_directory, list_subdirectories,
+    list_volumes,
+};
+use macrocopy_core::engine::{ConflictDecision, TransferEvent, TransferHandle, start_transfer};
+use macrocopy_core::job::{
+    AppConfig, ConflictPolicy, HashAlgorithm, PostCopyAction, ThemeMode, TransferMode,
+    TransferOptions,
+};
+use macrocopy_core::planner::{
+    ItemStatus, PlannedAction, QueueItem, replan_items, scan_and_plan, summarize_plan,
+};
+use macrocopy_core::platform::{TaskbarState, execute_post_copy_action, update_taskbar_progress};
+use macrocopy_core::telemetry::{
+    SpeedHistory, TelemetrySnapshot, TransferPhase, TransferSummary, format_bytes,
+};
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainTab {
+    FileList,
+    Activity,
+    Target,
+    Options,
+}
+
+impl MainTab {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::FileList => "File list",
+            Self::Activity => "Activity & Graph",
+            Self::Target => "Target",
+            Self::Options => "Options",
+        }
+    }
+
+    pub fn all() -> &'static [Self] {
+        &[Self::FileList, Self::Activity, Self::Target, Self::Options]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueueFilter {
+    All,
+    Queued,
+    Conflicts,
+    Errors,
+    Skipped,
+    Done,
+}
+
+impl QueueFilter {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Queued => "Queued",
+            Self::Conflicts => "Conflicts",
+            Self::Errors => "Errors",
+            Self::Skipped => "Skipped",
+            Self::Done => "Done",
+        }
+    }
+
+    pub fn all() -> &'static [Self] {
+        &[
+            Self::All,
+            Self::Queued,
+            Self::Conflicts,
+            Self::Errors,
+            Self::Skipped,
+            Self::Done,
+        ]
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum TreeRowKind {
+    SectionHeader(String),
+    Folder {
+        path: PathBuf,
+        label: String,
+        depth: usize,
+        expanded: bool,
+        icon_key: &'static str,
+        meta_hint: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct TreeRow {
+    pub kind: TreeRowKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogLevel {
+    Info,
+    Success,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActivityLogEntry {
+    pub timestamp: String,
+    pub message: String,
+    pub level: LogLevel,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingConflict {
+    pub item_id: u64,
+    pub source: PathBuf,
+    pub destination: PathBuf,
+    pub source_size: u64,
+    pub dest_size: u64,
+    pub apply_to_all: bool,
+}
+
+/// Independent transfer queue entry displayed in the left Transfers sidebar.
+#[derive(Debug, Clone)]
+pub struct TransferJob {
+    pub id: u64,
+    pub created_label: String,
+    pub destination: PathBuf,
+    pub options: TransferOptions,
+    pub queue: Vec<QueueItem>,
+    pub phase: TransferPhase,
+    pub last_summary: Option<TransferSummary>,
+}
+
+pub struct MacrocopyApp {
+    // Persistent portable config
+    pub config: AppConfig,
+    pub config_path: PathBuf,
+    pub theme_mode: ThemeMode,
+
+    // Left Transfers Queue Sidebar (multi-job support)
+    pub sidebar_visible: bool,
+    pub jobs: Vec<TransferJob>,
+    pub active_job_idx: usize,
+    pub next_job_id: u64,
+    pub running_job_id: Option<u64>,
+
+    // Decoupled browser state (shared by Source Picker popup & Target Picker popup)
+    pub browser_dir: PathBuf,
+    pub browser_entries: Vec<BrowserEntry>,
+    pub browser_selected: HashSet<PathBuf>,
+    pub browser_error: Option<String>,
+    pub volumes: Vec<VolumeInfo>,
+    pub bookmarks: Vec<Bookmark>,
+    pub expanded_dirs: HashSet<PathBuf>,
+    pub tree_children_cache: HashMap<PathBuf, Vec<BrowserEntry>>,
+    pub tree_rows: Vec<TreeRow>,
+    pub show_hidden: bool,
+
+    // Active job workspace projection (kept synced with jobs[active_job_idx])
+    pub active_tab: MainTab,
+    pub destination: PathBuf,
+    pub options: TransferOptions,
+    pub queue: Vec<QueueItem>,
+    pub queue_filter: QueueFilter,
+    pub next_item_id: u64,
+
+    // Live transfer engine session
+    pub active_handle: Option<TransferHandle>,
+    pub telemetry: TelemetrySnapshot,
+    pub speed_history: SpeedHistory,
+    pub last_summary: Option<TransferSummary>,
+    pub pending_conflict: Option<PendingConflict>,
+    pub status_banner: Option<String>,
+    pub activity_log: Vec<ActivityLogEntry>,
+
+    // Popups & Modals
+    pub show_about: bool,
+    pub show_source_picker: bool,
+    pub show_target_picker: bool,
+    pub target_picker_input: String,
+    pub target_picker_focus: FocusHandle,
+    pub target_picker_error: Option<String>,
+    pub creating_new_folder: bool,
+    pub new_folder_name: String,
+    pub post_action_countdown: Option<(PostCopyAction, u8)>,
+}
+
+fn current_time_hhmm() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() % 86400)
+        .unwrap_or(0);
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    format!("{h:02}:{m:02}")
+}
+
+impl MacrocopyApp {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let (config, config_path) = AppConfig::load_or_default();
+        let theme_mode = config.theme;
+        let show_hidden = config.show_hidden_files;
+        let options = config.default_options.clone();
+
+        let volumes = list_volumes();
+        let bookmarks = list_bookmarks();
+
+        let initial_dir = config
+            .last_browser_dir
+            .clone()
+            .filter(|p| p.exists())
+            .or_else(|| bookmarks.first().map(|b| b.path.clone()))
+            .or_else(|| volumes.first().map(|v| v.path.clone()))
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        let initial_dest = config
+            .recent_destinations
+            .first()
+            .cloned()
+            .filter(|p| p.exists())
+            .or_else(|| {
+                bookmarks
+                    .iter()
+                    .find(|b| b.label == "Downloads" || b.label == "Desktop")
+                    .map(|b| b.path.clone())
+            })
+            .unwrap_or_else(|| initial_dir.clone());
+
+        let first_job = TransferJob {
+            id: 1,
+            created_label: format!("Transfer #1 • {}", current_time_hhmm()),
+            destination: initial_dest.clone(),
+            options: options.clone(),
+            queue: Vec::new(),
+            phase: TransferPhase::Idle,
+            last_summary: None,
+        };
+
+        let mut app = Self {
+            config,
+            config_path,
+            theme_mode,
+            sidebar_visible: true,
+            jobs: vec![first_job],
+            active_job_idx: 0,
+            next_job_id: 2,
+            running_job_id: None,
+            browser_dir: initial_dir,
+            browser_entries: Vec::new(),
+            browser_selected: HashSet::new(),
+            browser_error: None,
+            volumes,
+            bookmarks,
+            expanded_dirs: HashSet::new(),
+            tree_children_cache: HashMap::new(),
+            tree_rows: Vec::new(),
+            show_hidden,
+            active_tab: MainTab::FileList,
+            destination: initial_dest,
+            options,
+            queue: Vec::new(),
+            queue_filter: QueueFilter::All,
+            next_item_id: 1,
+            active_handle: None,
+            telemetry: TelemetrySnapshot::default(),
+            speed_history: SpeedHistory::new(80),
+            last_summary: None,
+            pending_conflict: None,
+            status_banner: Some("Precision file transfer, refined.".to_string()),
+            activity_log: Vec::new(),
+            show_about: false,
+            show_source_picker: false,
+            show_target_picker: false,
+            target_picker_input: String::new(),
+            target_picker_focus: cx.focus_handle(),
+            target_picker_error: None,
+            creating_new_folder: false,
+            new_folder_name: String::new(),
+            post_action_countdown: None,
+        };
+        app.push_log("Macrocopy ready.", LogLevel::Info);
+        app.refresh_browser();
+        app
+    }
+
+    pub fn theme(&self) -> Theme {
+        Theme::from_mode(self.theme_mode)
+    }
+
+    pub fn active_job_id(&self) -> u64 {
+        self.jobs
+            .get(self.active_job_idx)
+            .map(|j| j.id)
+            .unwrap_or(0)
+    }
+
+    pub fn is_active_job_running(&self) -> bool {
+        self.running_job_id == Some(self.active_job_id())
+    }
+
+    fn save_active_job_state(&mut self) {
+        if let Some(job) = self.jobs.get_mut(self.active_job_idx) {
+            job.destination = self.destination.clone();
+            job.options = self.options.clone();
+            job.queue = self.queue.clone();
+            job.last_summary = self.last_summary.clone();
+            if self.running_job_id == Some(job.id) {
+                job.phase = self.telemetry.phase;
+            }
+        }
+    }
+
+    fn load_active_job_state(&mut self) {
+        if let Some(job) = self.jobs.get(self.active_job_idx).cloned() {
+            self.destination = job.destination;
+            self.options = job.options;
+            self.queue = job.queue;
+            self.last_summary = job.last_summary;
+            if self.running_job_id != Some(job.id) {
+                self.telemetry.phase = job.phase;
+            }
+        }
+    }
+
+    pub fn create_new_job(&mut self, cx: &mut Context<Self>) {
+        self.save_active_job_state();
+        let id = self.next_job_id;
+        self.next_job_id += 1;
+        let job = TransferJob {
+            id,
+            created_label: format!("Transfer #{id} • {}", current_time_hhmm()),
+            destination: self.destination.clone(),
+            options: self.config.default_options.clone(),
+            queue: Vec::new(),
+            phase: TransferPhase::Idle,
+            last_summary: None,
+        };
+        self.jobs.push(job);
+        self.active_job_idx = self.jobs.len() - 1;
+        self.load_active_job_state();
+        self.active_tab = MainTab::FileList;
+        self.status_banner = Some(format!("Created Transfer #{id}."));
+        cx.notify();
+    }
+
+    pub fn select_job(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if idx >= self.jobs.len() || idx == self.active_job_idx {
+            return;
+        }
+        self.save_active_job_state();
+        self.active_job_idx = idx;
+        self.load_active_job_state();
+        cx.notify();
+    }
+
+    pub fn remove_job(&mut self, job_id: u64, cx: &mut Context<Self>) {
+        if self.jobs.len() <= 1 || self.running_job_id == Some(job_id) {
+            return;
+        }
+        self.save_active_job_state();
+        let active_id = self.active_job_id();
+        self.jobs.retain(|j| j.id != job_id);
+        self.active_job_idx = self
+            .jobs
+            .iter()
+            .position(|j| j.id == active_id)
+            .unwrap_or(0);
+        self.load_active_job_state();
+        cx.notify();
+    }
+
+    pub fn push_log(&mut self, msg: impl Into<String>, level: LogLevel) {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() % 86400)
+            .unwrap_or(0);
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        self.activity_log.push(ActivityLogEntry {
+            timestamp: format!("{h:02}:{m:02}:{s:02}"),
+            message: msg.into(),
+            level,
+        });
+        if self.activity_log.len() > 2000 {
+            self.activity_log.drain(0..500);
+        }
+    }
+
+    pub fn persist_config(&mut self) {
+        self.config.theme = self.theme_mode;
+        self.config.show_hidden_files = self.show_hidden;
+        self.config.default_options = self.options.clone();
+        self.config.last_browser_dir = Some(self.browser_dir.clone());
+        let _ = self.config.save(&self.config_path);
+    }
+
+    pub fn refresh_browser(&mut self) {
+        self.volumes = list_volumes();
+        self.tree_children_cache.clear();
+        self.rebuild_tree_rows();
+        self.load_detail_entries();
+    }
+
+    fn load_detail_entries(&mut self) {
+        match list_directory(&self.browser_dir, self.show_hidden, "") {
+            Ok(entries) => {
+                self.browser_entries = entries;
+                self.browser_error = None;
+            }
+            Err(e) => {
+                self.browser_entries.clear();
+                self.browser_error = Some(e.to_string());
+            }
+        }
+    }
+
+    fn rebuild_tree_rows(&mut self) {
+        let mut rows = Vec::new();
+
+        if !self.bookmarks.is_empty() {
+            rows.push(TreeRow {
+                kind: TreeRowKind::SectionHeader("QUICK ACCESS".to_string()),
+            });
+            let bms = self.bookmarks.clone();
+            for bm in bms {
+                let expanded = self.expanded_dirs.contains(&bm.path);
+                rows.push(TreeRow {
+                    kind: TreeRowKind::Folder {
+                        path: bm.path.clone(),
+                        label: bm.label,
+                        depth: 0,
+                        expanded,
+                        icon_key: bm.icon_key,
+                        meta_hint: None,
+                    },
+                });
+                if expanded {
+                    self.append_tree_children(&bm.path, 1, &mut rows);
+                }
+            }
+        }
+
+        rows.push(TreeRow {
+            kind: TreeRowKind::SectionHeader(if cfg!(target_os = "windows") {
+                "DRIVES".to_string()
+            } else {
+                "VOLUMES".to_string()
+            }),
+        });
+
+        let vols = self.volumes.clone();
+        for vol in vols {
+            let expanded = self.expanded_dirs.contains(&vol.path);
+            let hint = vol.free_bytes.map(|b| format!("{} free", format_bytes(b)));
+            rows.push(TreeRow {
+                kind: TreeRowKind::Folder {
+                    path: vol.path.clone(),
+                    label: vol.label,
+                    depth: 0,
+                    expanded,
+                    icon_key: "drive",
+                    meta_hint: hint,
+                },
+            });
+            if expanded {
+                self.append_tree_children(&vol.path, 1, &mut rows);
+            }
+        }
+
+        self.tree_rows = rows;
+    }
+
+    fn append_tree_children(&mut self, parent: &Path, depth: usize, rows: &mut Vec<TreeRow>) {
+        if depth > 12 {
+            return;
+        }
+        let children = if let Some(cached) = self.tree_children_cache.get(parent) {
+            cached.clone()
+        } else {
+            let loaded = list_subdirectories(parent, self.show_hidden).unwrap_or_default();
+            self.tree_children_cache
+                .insert(parent.to_path_buf(), loaded.clone());
+            loaded
+        };
+
+        for child in children {
+            let expanded = self.expanded_dirs.contains(&child.path);
+            rows.push(TreeRow {
+                kind: TreeRowKind::Folder {
+                    path: child.path.clone(),
+                    label: child.name,
+                    depth,
+                    expanded,
+                    icon_key: "folder",
+                    meta_hint: None,
+                },
+            });
+            if expanded {
+                self.append_tree_children(&child.path, depth + 1, rows);
+            }
+        }
+    }
+
+    pub fn toggle_tree_expand(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !self.expanded_dirs.remove(&path) {
+            self.expanded_dirs.insert(path);
+        }
+        self.rebuild_tree_rows();
+        cx.notify();
+    }
+
+    pub fn select_browser_dir(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if path.is_dir() {
+            self.browser_dir = path;
+            self.browser_selected.clear();
+            self.load_detail_entries();
+            self.persist_config();
+            cx.notify();
+        }
+    }
+
+    pub fn select_and_reveal_dir(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !path.is_dir() {
+            return;
+        }
+        let mut cursor = path.parent();
+        while let Some(anc) = cursor {
+            self.expanded_dirs.insert(anc.to_path_buf());
+            cursor = anc.parent();
+        }
+        self.browser_dir = path;
+        self.browser_selected.clear();
+        self.rebuild_tree_rows();
+        self.load_detail_entries();
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn toggle_browser_select(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !self.browser_selected.remove(&path) {
+            self.browser_selected.insert(path);
+        }
+        cx.notify();
+    }
+
+    pub fn select_all_browser(&mut self, cx: &mut Context<Self>) {
+        if self.browser_selected.len() == self.browser_entries.len()
+            && !self.browser_entries.is_empty()
+        {
+            self.browser_selected.clear();
+        } else {
+            self.browser_selected = self
+                .browser_entries
+                .iter()
+                .map(|e| e.path.clone())
+                .collect();
+        }
+        cx.notify();
+    }
+
+    // --- Source Picker Popup ---
+
+    pub fn open_source_picker(&mut self, cx: &mut Context<Self>) {
+        self.refresh_browser();
+        self.show_source_picker = true;
+        self.show_target_picker = false;
+        self.show_about = false;
+        cx.notify();
+    }
+
+    pub fn close_source_picker(&mut self, cx: &mut Context<Self>) {
+        self.show_source_picker = false;
+        self.browser_selected.clear();
+        cx.notify();
+    }
+
+    // --- Target Folder Picker Popup (with inline New Folder creation) ---
+
+    pub fn open_target_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_browser();
+        self.target_picker_input = self.destination.display().to_string();
+        self.target_picker_error = None;
+        self.creating_new_folder = false;
+        self.new_folder_name.clear();
+        self.show_target_picker = true;
+        self.show_source_picker = false;
+        self.show_about = false;
+        window.focus(&self.target_picker_focus, cx);
+        cx.notify();
+    }
+
+    pub fn close_target_picker(&mut self, cx: &mut Context<Self>) {
+        self.show_target_picker = false;
+        self.creating_new_folder = false;
+        self.new_folder_name.clear();
+        self.target_picker_error = None;
+        cx.notify();
+    }
+
+    pub fn start_new_folder_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.creating_new_folder = true;
+        self.new_folder_name.clear();
+        self.target_picker_error = None;
+        window.focus(&self.target_picker_focus, cx);
+        cx.notify();
+    }
+
+    pub fn confirm_new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.new_folder_name.trim();
+        if name.is_empty() {
+            self.creating_new_folder = false;
+            cx.notify();
+            return;
+        }
+        let parent_str = self.target_picker_input.trim().trim_matches('"');
+        let parent = if parent_str.is_empty() {
+            self.destination.clone()
+        } else {
+            PathBuf::from(parent_str)
+        };
+        let new_dir = parent.join(name);
+        match std::fs::create_dir_all(&new_dir) {
+            Ok(()) => {
+                self.creating_new_folder = false;
+                self.new_folder_name.clear();
+                self.target_picker_input = new_dir.display().to_string();
+                self.target_picker_error = None;
+                self.expanded_dirs.insert(parent);
+                self.refresh_browser();
+                window.focus(&self.target_picker_focus, cx);
+            }
+            Err(e) => {
+                self.target_picker_error = Some(format!("Cannot create folder: {e}"));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn confirm_target_picker(&mut self, cx: &mut Context<Self>) {
+        let trimmed = self.target_picker_input.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            self.target_picker_error = Some("Please enter or choose a target folder.".to_string());
+            cx.notify();
+            return;
+        }
+        let path = PathBuf::from(trimmed);
+        if path.is_file() {
+            self.target_picker_error =
+                Some("Path points to an existing file, not a folder.".to_string());
+            cx.notify();
+            return;
+        }
+        if !path.exists()
+            && let Err(e) = std::fs::create_dir_all(&path)
+        {
+            self.target_picker_error = Some(format!("Cannot create folder: {e}"));
+            cx.notify();
+            return;
+        }
+        self.show_target_picker = false;
+        self.creating_new_folder = false;
+        self.target_picker_error = None;
+        self.set_destination(path, cx);
+    }
+
+    pub fn handle_target_picker_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ks = &event.keystroke;
+        let ctrl_or_cmd = ks.modifiers.control || ks.modifiers.platform;
+
+        if self.creating_new_folder {
+            match ks.key.as_str() {
+                "escape" => {
+                    self.creating_new_folder = false;
+                    self.new_folder_name.clear();
+                    cx.notify();
+                    return;
+                }
+                "enter" => {
+                    self.confirm_new_folder(window, cx);
+                    return;
+                }
+                "backspace" => {
+                    self.new_folder_name.pop();
+                    cx.notify();
+                    return;
+                }
+                _ => {}
+            }
+            if !ctrl_or_cmd
+                && !ks.modifiers.alt
+                && let Some(ch) = &ks.key_char
+            {
+                let clean: String = ch
+                    .chars()
+                    .filter(|c| {
+                        !c.is_control()
+                            && !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                    })
+                    .collect();
+                if !clean.is_empty() {
+                    self.new_folder_name.push_str(&clean);
+                    cx.notify();
+                }
+            }
+            return;
+        }
+
+        match ks.key.as_str() {
+            "escape" => {
+                self.close_target_picker(cx);
+                return;
+            }
+            "enter" => {
+                self.confirm_target_picker(cx);
+                return;
+            }
+            "backspace" => {
+                if ctrl_or_cmd {
+                    self.target_picker_input.clear();
+                } else {
+                    self.target_picker_input.pop();
+                }
+                self.target_picker_error = None;
+                cx.notify();
+                return;
+            }
+            "v" if ctrl_or_cmd => {
+                if let Some(clip) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    let clean = clip.trim().replace(['\r', '\n'], "");
+                    self.target_picker_input.push_str(&clean);
+                    self.target_picker_error = None;
+                    cx.notify();
+                }
+                return;
+            }
+            "a" | "l" if ctrl_or_cmd => {
+                self.target_picker_input.clear();
+                self.target_picker_error = None;
+                cx.notify();
+                return;
+            }
+            _ => {}
+        }
+
+        if !ctrl_or_cmd
+            && !ks.modifiers.alt
+            && let Some(ch) = &ks.key_char
+        {
+            let printable: String = ch.chars().filter(|c| !c.is_control()).collect();
+            if !printable.is_empty() {
+                self.target_picker_input.push_str(&printable);
+                self.target_picker_error = None;
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn replan_current_queue(&mut self) {
+        if !self.is_active_job_running() {
+            replan_items(
+                &mut self.queue,
+                &self.destination,
+                self.options.mode,
+                self.options.conflict_policy,
+            );
+            self.save_active_job_state();
+        }
+    }
+
+    pub fn set_destination(&mut self, dest: PathBuf, cx: &mut Context<Self>) {
+        if !dest.is_dir() {
+            return;
+        }
+        self.destination = dest.clone();
+        self.config.record_destination(&dest);
+        self.replan_current_queue();
+        let msg = format!("Target set to {}", dest.display());
+        self.status_banner = Some(msg.clone());
+        self.push_log(msg, LogLevel::Info);
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn add_selected_from_browser(&mut self, cx: &mut Context<Self>) {
+        let sources: Vec<PathBuf> = if self.browser_selected.is_empty() {
+            vec![self.browser_dir.clone()]
+        } else {
+            self.browser_selected.iter().cloned().collect()
+        };
+        self.add_paths_to_queue(sources, cx);
+        self.browser_selected.clear();
+    }
+
+    pub fn add_paths_to_queue(&mut self, sources: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if sources.is_empty() {
+            return;
+        }
+        let cancel = AtomicBool::new(false);
+        match scan_and_plan(
+            &sources,
+            &self.destination,
+            self.options.mode,
+            self.options.conflict_policy,
+            &cancel,
+        ) {
+            Ok(mut new_items) => {
+                let existing_sources: HashSet<PathBuf> =
+                    self.queue.iter().map(|i| i.source.clone()).collect();
+                let mut added = 0usize;
+                for item in &mut new_items {
+                    if existing_sources.contains(&item.source) {
+                        continue;
+                    }
+                    item.id = self.next_item_id;
+                    self.next_item_id += 1;
+                    self.queue.push(item.clone());
+                    if !item.is_dir {
+                        added += 1;
+                    }
+                }
+                self.save_active_job_state();
+                let plan = summarize_plan(&self.queue);
+                let msg = format!(
+                    "Queued +{added} file(s) • {} enabled ({})",
+                    plan.enabled_files,
+                    format_bytes(plan.enabled_bytes)
+                );
+                self.status_banner = Some(msg.clone());
+                self.push_log(msg, LogLevel::Info);
+                self.active_tab = MainTab::FileList;
+            }
+            Err(e) => {
+                let msg = format!("Scan failed: {e}");
+                self.status_banner = Some(msg.clone());
+                self.push_log(msg, LogLevel::Error);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn set_mode(&mut self, mode: TransferMode, cx: &mut Context<Self>) {
+        if self.is_active_job_running() {
+            return;
+        }
+        self.options.mode = mode;
+        self.replan_current_queue();
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn cycle_conflict_policy(&mut self, cx: &mut Context<Self>) {
+        if self.is_active_job_running() {
+            return;
+        }
+        let all = ConflictPolicy::all();
+        let idx = all
+            .iter()
+            .position(|&p| p == self.options.conflict_policy)
+            .unwrap_or(0);
+        self.options.conflict_policy = all[(idx + 1) % all.len()];
+        self.replan_current_queue();
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn cycle_hash_algo(&mut self, cx: &mut Context<Self>) {
+        if self.is_active_job_running() {
+            return;
+        }
+        let all = HashAlgorithm::all();
+        let idx = all
+            .iter()
+            .position(|&a| a == self.options.hash_algorithm)
+            .unwrap_or(0);
+        self.options.hash_algorithm = all[(idx + 1) % all.len()];
+        self.save_active_job_state();
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn toggle_queue_item(&mut self, id: u64, cx: &mut Context<Self>) {
+        let running_here = self.is_active_job_running();
+        let mut updated_enabled = None;
+        if let Some(item) = self.queue.iter_mut().find(|i| i.id == id) {
+            if matches!(
+                item.status,
+                ItemStatus::Copying { .. } | ItemStatus::Verifying { .. }
+            ) {
+                return;
+            }
+            item.enabled = !item.enabled;
+            updated_enabled = Some(item.enabled);
+        }
+        if let (true, Some(enabled), Some(handle)) =
+            (running_here, updated_enabled, &self.active_handle)
+        {
+            handle.set_item_enabled(id, enabled);
+        }
+        self.save_active_job_state();
+        cx.notify();
+    }
+
+    pub fn set_all_queue_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let running_here = self.is_active_job_running();
+        for item in &mut self.queue {
+            if !item.status.is_terminal() && !matches!(item.status, ItemStatus::Copying { .. }) {
+                item.enabled = enabled;
+                if running_here && let Some(handle) = &self.active_handle {
+                    handle.set_item_enabled(item.id, enabled);
+                }
+            }
+        }
+        self.save_active_job_state();
+        cx.notify();
+    }
+
+    pub fn remove_queue_item(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.is_active_job_running() {
+            return;
+        }
+        self.queue.retain(|i| i.id != id);
+        self.save_active_job_state();
+        cx.notify();
+    }
+
+    pub fn clear_queue(&mut self, cx: &mut Context<Self>) {
+        if self.is_active_job_running() {
+            return;
+        }
+        self.queue.clear();
+        self.last_summary = None;
+        if self.active_handle.is_none() {
+            self.telemetry = TelemetrySnapshot::default();
+            self.speed_history.clear();
+            update_taskbar_progress(TaskbarState::None, 0, 0);
+        }
+        self.save_active_job_state();
+        self.status_banner = Some("Queue cleared.".to_string());
+        cx.notify();
+    }
+
+    pub fn start_job(&mut self, items_to_run: Vec<QueueItem>, cx: &mut Context<Self>) {
+        if self.active_handle.is_some() || items_to_run.is_empty() {
+            return;
+        }
+        let job_id = self.active_job_id();
+        self.running_job_id = Some(job_id);
+        self.last_summary = None;
+        self.pending_conflict = None;
+        self.post_action_countdown = None;
+        self.speed_history.clear();
+
+        let start_msg = format!(
+            "Started {} ({} item(s)) → {} [{}]",
+            self.options.mode.label(),
+            items_to_run
+                .iter()
+                .filter(|i| !i.is_dir && i.enabled)
+                .count(),
+            self.destination.display(),
+            self.options.hash_algorithm.short_label(),
+        );
+        self.status_banner = Some(start_msg.clone());
+        self.push_log(start_msg, LogLevel::Info);
+
+        let handle = start_transfer(items_to_run, self.options.clone());
+        self.active_handle = Some(handle);
+        self.telemetry.phase = TransferPhase::Running;
+        self.save_active_job_state();
+        update_taskbar_progress(TaskbarState::Normal, 0, 100);
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                smol::Timer::after(Duration::from_millis(33)).await;
+                let keep_going = this
+                    .update(cx, |app, cx| app.poll_engine_events(cx))
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        cx.notify();
+    }
+
+    pub fn start_full_queue(&mut self, cx: &mut Context<Self>) {
+        if self.active_handle.is_some() {
+            self.status_banner = Some("Another transfer job is currently running.".to_string());
+            cx.notify();
+            return;
+        }
+        let enabled_files = self.queue.iter().any(|i| !i.is_dir && i.enabled);
+        if !enabled_files {
+            self.status_banner =
+                Some("No files queued — click Source or drag & drop files here.".to_string());
+            cx.notify();
+            return;
+        }
+        for item in &mut self.queue {
+            if item.enabled {
+                item.status = ItemStatus::Pending;
+            } else {
+                item.status = ItemStatus::Excluded;
+            }
+        }
+        let items = self.queue.clone();
+        self.start_job(items, cx);
+    }
+
+    pub fn retry_failed_items(&mut self, target_id: Option<u64>, cx: &mut Context<Self>) {
+        if self.active_handle.is_some() {
+            return;
+        }
+        let mut to_retry = Vec::new();
+        for item in &mut self.queue {
+            let matches_target = target_id.map(|t| t == item.id).unwrap_or(true);
+            if matches_target && matches!(item.status, ItemStatus::Failed { .. }) {
+                item.enabled = true;
+                item.status = ItemStatus::Pending;
+                to_retry.push(item.clone());
+            }
+        }
+        if to_retry.is_empty() {
+            return;
+        }
+        self.start_job(to_retry, cx);
+    }
+
+    pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = &self.active_handle {
+            if handle.is_paused() {
+                handle.resume();
+                self.telemetry.phase = TransferPhase::Running;
+                self.push_log("Transfer resumed.", LogLevel::Info);
+                update_taskbar_progress(
+                    TaskbarState::Normal,
+                    self.telemetry.bytes_done,
+                    self.telemetry.bytes_total.max(1),
+                );
+            } else {
+                handle.pause();
+                self.telemetry.phase = TransferPhase::Paused;
+                self.push_log("Transfer paused.", LogLevel::Warn);
+                update_taskbar_progress(
+                    TaskbarState::Paused,
+                    self.telemetry.bytes_done,
+                    self.telemetry.bytes_total.max(1),
+                );
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn cancel_transfer(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = &self.active_handle {
+            handle.cancel();
+            self.pending_conflict = None;
+            self.status_banner = Some("Cancelling transfer...".to_string());
+            self.push_log("Transfer cancellation requested.", LogLevel::Warn);
+            cx.notify();
+        }
+    }
+
+    pub fn resolve_active_conflict(&mut self, decision: ConflictDecision, cx: &mut Context<Self>) {
+        if let Some(conflict) = self.pending_conflict.take()
+            && let Some(handle) = &self.active_handle
+        {
+            handle.resolve_conflict(conflict.item_id, decision, conflict.apply_to_all);
+            cx.notify();
+        }
+    }
+
+    fn poll_engine_events(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(handle) = &self.active_handle else {
+            return false;
+        };
+        let running_id = self.running_job_id;
+        let is_viewing_running = running_id == Some(self.active_job_id());
+
+        let mut drained = Vec::new();
+        while let Ok(ev) = handle.event_rx.try_recv() {
+            drained.push(ev);
+        }
+
+        let mut finished_summary: Option<TransferSummary> = None;
+
+        for ev in drained {
+            match ev {
+                TransferEvent::PhaseChanged(phase) => {
+                    self.telemetry.phase = phase;
+                    if let Some(rid) = running_id
+                        && let Some(j) = self.jobs.iter_mut().find(|j| j.id == rid)
+                    {
+                        j.phase = phase;
+                    }
+                }
+                TransferEvent::ItemUpdated {
+                    id,
+                    status,
+                    destination,
+                } => {
+                    let mut log_entry: Option<(String, LogLevel)> = None;
+                    let target_queue: Option<&mut Vec<QueueItem>> = if is_viewing_running {
+                        Some(&mut self.queue)
+                    } else if let Some(rid) = running_id {
+                        self.jobs
+                            .iter_mut()
+                            .find(|j| j.id == rid)
+                            .map(|j| &mut j.queue)
+                    } else {
+                        None
+                    };
+
+                    if let Some(q) = target_queue
+                        && let Some(item) = q.iter_mut().find(|i| i.id == id)
+                    {
+                        if !item.is_dir {
+                            match &status {
+                                ItemStatus::Done { hash, duration_ms } => {
+                                    let h = hash
+                                        .as_deref()
+                                        .map(|s| format!(" [{}…]", &s[..s.len().min(8)]))
+                                        .unwrap_or_default();
+                                    log_entry = Some((
+                                        format!(
+                                            "OK: {}{} ({duration_ms}ms)",
+                                            item.relative_path.display(),
+                                            h
+                                        ),
+                                        LogLevel::Success,
+                                    ));
+                                }
+                                ItemStatus::Skipped { reason } => {
+                                    log_entry = Some((
+                                        format!(
+                                            "SKIP: {} — {reason}",
+                                            item.relative_path.display()
+                                        ),
+                                        LogLevel::Warn,
+                                    ));
+                                }
+                                ItemStatus::Failed { error, .. } => {
+                                    log_entry = Some((
+                                        format!("ERR: {} — {error}", item.relative_path.display()),
+                                        LogLevel::Error,
+                                    ));
+                                }
+                                _ => {}
+                            }
+                        }
+                        item.status = status.clone();
+                        if let Some(dest) = destination.clone() {
+                            item.destination = dest;
+                        }
+                    }
+
+                    // Keep running job's stored queue mirror synced when viewing it
+                    if is_viewing_running
+                        && let Some(rid) = running_id
+                        && let Some(j) = self.jobs.iter_mut().find(|j| j.id == rid)
+                        && let Some(item) = j.queue.iter_mut().find(|i| i.id == id)
+                    {
+                        item.status = status;
+                        if let Some(dest) = destination {
+                            item.destination = dest;
+                        }
+                    }
+
+                    if let Some((msg, lvl)) = log_entry {
+                        self.push_log(msg, lvl);
+                    }
+                }
+                TransferEvent::ConflictEncountered {
+                    id,
+                    source,
+                    destination,
+                    source_size,
+                    dest_size,
+                    ..
+                } => {
+                    self.pending_conflict = Some(PendingConflict {
+                        item_id: id,
+                        source,
+                        destination,
+                        source_size,
+                        dest_size,
+                        apply_to_all: false,
+                    });
+                    update_taskbar_progress(
+                        TaskbarState::Paused,
+                        self.telemetry.bytes_done,
+                        self.telemetry.bytes_total.max(1),
+                    );
+                }
+                TransferEvent::Telemetry(snap) => {
+                    self.speed_history.push_bps(snap.current_speed_bps);
+                    let tb_state = match snap.phase {
+                        TransferPhase::Paused | TransferPhase::AwaitingConflict => {
+                            TaskbarState::Paused
+                        }
+                        TransferPhase::CompletedWithErrors => TaskbarState::Error,
+                        TransferPhase::Running | TransferPhase::Verifying => TaskbarState::Normal,
+                        _ => TaskbarState::None,
+                    };
+                    update_taskbar_progress(tb_state, snap.bytes_done, snap.bytes_total.max(1));
+                    self.telemetry = snap;
+                }
+                TransferEvent::Finished(summary) => {
+                    finished_summary = Some(summary);
+                }
+            }
+        }
+
+        if let Some(summary) = finished_summary {
+            self.active_handle = None;
+            let finished_job_id = self.running_job_id.take();
+            self.pending_conflict = None;
+            let had_errors = summary.files_failed > 0;
+            let cancelled = summary.cancelled;
+            let final_phase = if cancelled {
+                TransferPhase::Cancelled
+            } else if had_errors {
+                TransferPhase::CompletedWithErrors
+            } else {
+                TransferPhase::Completed
+            };
+
+            let active_id = self.active_job_id();
+            if let Some(fid) = finished_job_id
+                && let Some(j) = self.jobs.iter_mut().find(|j| j.id == fid)
+            {
+                j.phase = final_phase;
+                j.last_summary = Some(summary.clone());
+                if fid == active_id {
+                    j.queue = self.queue.clone();
+                    self.last_summary = Some(summary.clone());
+                }
+            }
+
+            let msg = if cancelled {
+                "Transfer cancelled.".to_string()
+            } else if had_errors {
+                format!(
+                    "Completed with {} error(s) — {} copied, {} skipped.",
+                    summary.files_failed, summary.files_copied, summary.files_skipped
+                )
+            } else {
+                format!(
+                    "Done — {} copied, {} skipped in {:.1}s.",
+                    summary.files_copied, summary.files_skipped, summary.elapsed_secs
+                )
+            };
+            self.status_banner = Some(msg.clone());
+            self.push_log(
+                msg,
+                if had_errors {
+                    LogLevel::Error
+                } else if cancelled {
+                    LogLevel::Warn
+                } else {
+                    LogLevel::Success
+                },
+            );
+
+            if had_errors {
+                update_taskbar_progress(TaskbarState::Error, 100, 100);
+            } else {
+                update_taskbar_progress(TaskbarState::None, 0, 0);
+            }
+
+            if !cancelled && !had_errors {
+                self.trigger_post_copy_action(cx);
+            }
+            cx.notify();
+            return false;
+        }
+
+        cx.notify();
+        true
+    }
+
+    fn trigger_post_copy_action(&mut self, cx: &mut Context<Self>) {
+        match self.options.post_copy_action {
+            PostCopyAction::None => {}
+            PostCopyAction::PlaySound => {
+                execute_post_copy_action(PostCopyAction::PlaySound);
+            }
+            action @ (PostCopyAction::CloseApp
+            | PostCopyAction::Sleep
+            | PostCopyAction::Shutdown) => {
+                self.post_action_countdown = Some((action, 10));
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        smol::Timer::after(Duration::from_secs(1)).await;
+                        let continue_tick = this
+                            .update(cx, |app, cx| {
+                                let Some((act, remaining)) = app.post_action_countdown else {
+                                    return false;
+                                };
+                                if remaining <= 1 {
+                                    app.post_action_countdown = None;
+                                    match act {
+                                        PostCopyAction::CloseApp => cx.quit(),
+                                        other => execute_post_copy_action(other),
+                                    }
+                                    cx.notify();
+                                    return false;
+                                }
+                                app.post_action_countdown = Some((act, remaining - 1));
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(false);
+                        if !continue_tick {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+        }
+    }
+
+    pub fn filtered_queue_indices(&self) -> Vec<usize> {
+        self.queue
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                if item.is_dir {
+                    return false;
+                }
+                match self.queue_filter {
+                    QueueFilter::All => true,
+                    QueueFilter::Queued => matches!(
+                        item.status,
+                        ItemStatus::Pending
+                            | ItemStatus::Copying { .. }
+                            | ItemStatus::Verifying { .. }
+                    ),
+                    QueueFilter::Conflicts => {
+                        matches!(item.planned_action, PlannedAction::Conflict)
+                            || matches!(item.status, ItemStatus::Conflict { .. })
+                    }
+                    QueueFilter::Errors => matches!(item.status, ItemStatus::Failed { .. }),
+                    QueueFilter::Skipped => {
+                        matches!(
+                            item.status,
+                            ItemStatus::Skipped { .. } | ItemStatus::Excluded
+                        ) || !item.enabled
+                    }
+                    QueueFilter::Done => matches!(item.status, ItemStatus::Done { .. }),
+                }
+            })
+            .map(|(idx, _)| idx)
+            .collect()
+    }
+
+    pub fn error_count(&self) -> usize {
+        self.queue
+            .iter()
+            .filter(|i| !i.is_dir && matches!(i.status, ItemStatus::Failed { .. }))
+            .count()
+    }
+}
+
+impl Render for MacrocopyApp {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme();
+
+        let top_bar = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(40.0))
+            .px_3()
+            .bg(theme.bg_panel)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2p5()
+                    .child(
+                        div()
+                            .id("toggle-sidebar-btn")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(26.0))
+                            .h(px(26.0))
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .bg(if self.sidebar_visible {
+                                theme.accent_teal_soft
+                            } else {
+                                theme.bg_panel
+                            })
+                            .hover(|s| s.bg(theme.bg_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.sidebar_visible = !this.sidebar_visible;
+                                cx.notify();
+                            }))
+                            .child(icon_img("bin", 15.0)),
+                    )
+                    .child(
+                        branding_img("app-icon-sm.png")
+                            .w(px(22.0))
+                            .h(px(22.0))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.text_primary)
+                            .child("Macrocopy"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_muted)
+                            .child("— Precision file transfer, refined."),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .id("cycle-theme-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(theme.text_secondary)
+                            .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.theme_mode = this.theme_mode.next();
+                                this.persist_config();
+                                cx.notify();
+                            }))
+                            .child(SharedString::from(self.theme_mode.label())),
+                    )
+                    .child(
+                        div()
+                            .id("open-options-shortcut")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(28.0))
+                            .h(px(26.0))
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .bg(if self.active_tab == MainTab::Options {
+                                theme.accent_teal_soft
+                            } else {
+                                theme.bg_panel
+                            })
+                            .hover(|s| s.bg(theme.bg_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.active_tab = if this.active_tab == MainTab::Options {
+                                    MainTab::FileList
+                                } else {
+                                    MainTab::Options
+                                };
+                                cx.notify();
+                            }))
+                            .child(icon_img("settings", 16.0)),
+                    )
+                    .child(
+                        div()
+                            .id("about-btn")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(28.0))
+                            .h(px(26.0))
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.bg_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_about = !this.show_about;
+                                cx.notify();
+                            }))
+                            .child(icon_img("about", 16.0)),
+                    ),
+            );
+
+        let tab_bar = div()
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(34.0))
+            .px_4()
+            .gap_5()
+            .bg(theme.bg_panel)
+            .border_b_1()
+            .border_color(theme.border)
+            .children(MainTab::all().iter().enumerate().map(|(i, &tab)| {
+                let active = self.active_tab == tab;
+                div()
+                    .id(("main-tab", i))
+                    .flex()
+                    .items_center()
+                    .h_full()
+                    .cursor_pointer()
+                    .border_b_2()
+                    .border_color(if active {
+                        theme.accent_teal
+                    } else {
+                        theme.bg_panel
+                    })
+                    .text_xs()
+                    .font_weight(if active {
+                        FontWeight::BOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if active {
+                        theme.text_primary
+                    } else {
+                        theme.text_muted
+                    })
+                    .hover(|s| s.text_color(theme.text_primary))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.active_tab = tab;
+                        cx.notify();
+                    }))
+                    .child(tab.label())
+            }));
+
+        let active_tab_content = match self.active_tab {
+            MainTab::FileList => queue_panel::render_file_list_tab(self, cx),
+            MainTab::Activity => tabs::render_activity_tab(self, cx),
+            MainTab::Target => tabs::render_target_tab(self, cx),
+            MainTab::Options => tabs::render_options_tab(self, cx),
+        };
+
+        let main_workspace = div()
+            .flex()
+            .flex_1()
+            .w_full()
+            .min_h_0()
+            .overflow_hidden()
+            .when(self.sidebar_visible, |this| {
+                this.child(jobs_sidebar::render_jobs_sidebar(self, cx))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(transfer_stage::render_command_header(self, cx))
+                    .child(tab_bar)
+                    .child(active_tab_content),
+            );
+
+        let status_footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(26.0))
+            .px_3()
+            .bg(theme.bg_panel)
+            .border_t_1()
+            .border_color(theme.border)
+            .text_xs()
+            .text_color(theme.text_muted)
+            .child(
+                self.status_banner
+                    .clone()
+                    .unwrap_or_else(|| "Ready".to_string()),
+            )
+            .child(format!(
+                "Portable • {}",
+                self.config_path
+                    .file_name()
+                    .map(|f| f.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "macrocopy.toml".to_string())
+            ));
+
+        div()
+            .id("macrocopy-root")
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(theme.bg_app)
+            .text_color(theme.text_primary)
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _window, cx| {
+                let dropped: Vec<PathBuf> = paths.paths().to_vec();
+                this.add_paths_to_queue(dropped, cx);
+            }))
+            .child(top_bar)
+            .when_some(self.post_action_countdown, |el, (action, secs)| {
+                el.child(modals::render_post_action_banner(action, secs, theme, cx))
+            })
+            .child(main_workspace)
+            .child(status_footer)
+            .when_some(self.pending_conflict.clone(), |el, conflict| {
+                el.child(modals::render_conflict_modal(conflict, theme, cx))
+            })
+            .when(self.show_source_picker, |el| {
+                el.child(source_picker_modal::render_source_picker_modal(self, cx))
+            })
+            .when(self.show_target_picker, |el| {
+                el.child(modals::render_target_picker_modal(self, cx))
+            })
+            .when(self.show_about, |el| {
+                el.child(modals::render_about_modal(self, cx))
+            })
+    }
+}

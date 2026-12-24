@@ -1,0 +1,24 @@
+[package]
+name = "macrocopy"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "macrocopy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+macrocopy-core = { path = "../macrocopy-core" }
+smol = "2"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
