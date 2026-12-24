@@ -31,7 +31,7 @@ jobs:
             artifact: macrocopy-linux-x86_64
             bin: macrocopy
             archive: tar.gz
-          - os: macos-14
+          - os: macos-latest
             artifact: macrocopy-macos-aarch64
             bin: macrocopy
             archive: tar.gz
