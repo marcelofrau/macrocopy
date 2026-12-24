@@ -93,8 +93,15 @@ def main():
         )
         processed.append("app-icon (512 + 48 + ico)")
 
-    social_raw = RAW_DIR / "social-preview.png"
-    if social_raw.exists():
+    social_raw = next(
+        (
+            RAW_DIR / f"social-preview.{ext}"
+            for ext in ("png", "jpg", "jpeg")
+            if (RAW_DIR / f"social-preview.{ext}").exists()
+        ),
+        None,
+    )
+    if social_raw is not None:
         img = Image.open(social_raw).convert("RGB")
         target_ratio = 1280 / 640
         src_ratio = img.width / img.height
@@ -104,11 +111,12 @@ def main():
             img = img.crop((left, 0, left + new_w, img.height))
         else:
             new_h = int(round(img.width / target_ratio))
-            top = (img.height - new_h) // 2
+            # Bias crop slightly lower so desk/keyboard/trackball stay intact
+            top = int(round((img.height - new_h) * 0.72))
             img = img.crop((0, top, img.width, top + new_h))
         img = progressive_resize(img, 1280, 640)
         img.save(BRANDING_DIR / "social-preview.png", format="PNG", optimize=True)
-        processed.append("social-preview (1280x640)")
+        processed.append(f"social-preview (1280x640 from {social_raw.name})")
 
     if (RAW_DIR / "icons-actions.png").exists():
         slice_4x2_sheet(RAW_DIR / "icons-actions.png", ACTIONS_ORDER)
