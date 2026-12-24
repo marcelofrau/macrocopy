@@ -193,7 +193,7 @@ pub fn render_file_list_tab(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) 
             .gap_2()
             .cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| {
-                if this.queue.is_empty() {
+                if !this.has_open_modal() && this.queue.is_empty() {
                     this.open_source_picker(cx);
                 }
             }))

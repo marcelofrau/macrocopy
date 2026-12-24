@@ -281,7 +281,9 @@ pub fn render_fast_delete_workspace(
             .gap_2()
             .cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| {
-                this.open_source_picker_for_delete(cx);
+                if !this.has_open_modal() {
+                    this.open_source_picker_for_delete(cx);
+                }
             }))
             .child(icon_img("fast-delete", 44.0))
             .child(

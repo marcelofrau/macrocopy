@@ -5,7 +5,8 @@
 use crate::app::{BrowserSortColumn, MacrocopyApp, TreeRowKind};
 use crate::assets::{icon_img, papirus_file_icon};
 use gpui::{
-    AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgba, uniform_list,
+    AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgba,
+    uniform_list,
 };
 use macrocopy_core::telemetry::{format_bytes, format_modified_time};
 
@@ -423,12 +424,14 @@ pub fn render_source_picker_modal(
 
     div()
         .id("source-picker-backdrop")
+        .occlude()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
         .bg(rgba(0x040b12cc))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .flex()

@@ -403,9 +403,19 @@ impl MacrocopyApp {
         Tr(self.language)
     }
 
+    pub fn has_open_modal(&self) -> bool {
+        self.show_about
+            || self.show_global_settings
+            || self.show_source_picker
+            || self.show_target_picker
+            || self.pending_conflict.is_some()
+    }
+
     pub fn toggle_about(&mut self, cx: &mut Context<Self>) {
         self.show_about = !self.show_about;
         self.show_global_settings = false;
+        self.show_source_picker = false;
+        self.show_target_picker = false;
         if self.show_about {
             self.about_demo.splash_uv(0.50, 0.50, 5.0, 3);
             self.about_demo.splash_uv(0.72, 0.42, 3.6, 2);

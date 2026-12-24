@@ -66,12 +66,15 @@ pub fn render_conflict_modal(
     let apply_all = conflict.apply_to_all;
 
     div()
+        .id("conflict-modal-backdrop")
+        .occlude()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
         .bg(rgba(0x040b12cc))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .flex()
@@ -434,6 +437,7 @@ pub fn render_target_picker_modal(
 
     div()
         .id("target-picker-backdrop")
+        .occlude()
         .absolute()
         .inset_0()
         .flex()
@@ -441,6 +445,7 @@ pub fn render_target_picker_modal(
         .justify_center()
         .bg(rgba(0x040b12cc))
         .track_focus(&app.target_picker_focus)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             this.handle_target_picker_key(event, window, cx);
         }))
@@ -885,12 +890,14 @@ pub fn render_global_settings_modal(
 
     div()
         .id("global-settings-backdrop")
+        .occlude()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
         .bg(rgba(0x040b12d4))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .flex()
@@ -1352,6 +1359,7 @@ pub fn render_global_settings_modal(
                                 .text_color(theme.bg_app)
                                 .hover(|s| s.opacity(0.9))
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
                                     this.show_global_settings = false;
                                     cx.notify();
                                 }))
@@ -1371,12 +1379,14 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
 
     div()
         .id("about-modal-backdrop")
+        .occlude()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
         .bg(rgba(0x040b12dc))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .flex()
@@ -1706,6 +1716,7 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                         .text_color(theme.bg_app)
                                         .hover(|s| s.opacity(0.9))
                                         .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
                                             this.show_about = false;
                                             cx.notify();
                                         }))
