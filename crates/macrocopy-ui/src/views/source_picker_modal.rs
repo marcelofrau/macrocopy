@@ -695,8 +695,8 @@ pub fn render_source_picker_modal(
                                         .child(icon_img(
                                             match app.source_picker_purpose {
                                                 SourcePickerPurpose::FastDelete => "fast-delete",
-                                                SourcePickerPurpose::Checksums => "verify",
-                                                SourcePickerPurpose::FlasherImage => "disk-format",
+                                                SourcePickerPurpose::Checksums => "checksums",
+                                                SourcePickerPurpose::FlasherImage => "image-flasher",
                                                 SourcePickerPurpose::TransferQueue => "add",
                                             },
                                             24.0,

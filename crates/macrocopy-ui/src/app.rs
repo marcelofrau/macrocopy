@@ -79,12 +79,12 @@ impl AppSection {
         match self {
             Self::Transfer => "copy",
             Self::FastDelete => "fast-delete",
-            Self::Checksums => "verify",
+            Self::Checksums => "checksums",
             Self::Formatter => "disk-format",
             Self::FatSorter => "fat-sorter",
-            Self::ImageFlasher => "disk-format",
-            Self::FlashTest => "done",
-            Self::Benchmark => "play",
+            Self::ImageFlasher => "image-flasher",
+            Self::FlashTest => "flash-test",
+            Self::Benchmark => "benchmark",
         }
     }
 
@@ -1371,6 +1371,87 @@ impl MacrocopyApp {
             PathBuf::from(r"D:\Builds\rust-workspace\target"),
             PathBuf::from(r"D:\Scratch\render-cache-2025"),
         ];
+
+        // Synthetic showcase data for the 4 Disk & Checksum Power Tools
+        self.flasher_image_path = Some(PathBuf::from(
+            r"D:\Images\Batocera_v41_x86_64_Portable.img.gz",
+        ));
+        self.flasher_verify = true;
+        self.tool_progress = 0.78;
+        self.tool_speed_history.clear();
+        for m in [
+            62.0, 74.0, 81.0, 86.0, 89.0, 88.0, 91.0, 93.0, 90.0, 87.0, 92.0, 94.0, 91.0, 89.0,
+            92.0, 95.0, 93.0, 91.0, 94.0, 92.0,
+        ] {
+            self.tool_speed_history.push_bps(m * 1024.0 * 1024.0);
+        }
+        self.last_flash_test = Some(FlashTestReport {
+            bytes_tested: 2 * 1024 * 1024 * 1024,
+            bytes_valid: 2 * 1024 * 1024 * 1024,
+            bytes_corrupted: 0,
+            first_corruption_offset: None,
+            write_avg_bps: 88_400_000.0,
+            verify_avg_bps: 96_200_000.0,
+            is_genuine: true,
+            elapsed_secs: 45.2,
+        });
+        self.last_benchmark = Some(BenchmarkMetrics {
+            seq1m_read_mbps: 3482.6,
+            seq1m_write_mbps: 2914.2,
+            seq128k_read_mbps: 2740.8,
+            seq128k_write_mbps: 2295.4,
+            rnd4k_read_mbps: 74.8,
+            rnd4k_read_iops: 19_148.0,
+            rnd4k_write_mbps: 186.2,
+            rnd4k_write_iops: 47_667.0,
+            elapsed_secs: 9.8,
+        });
+        self.checksum_results = vec![
+            FileChecksumResult {
+                path: PathBuf::from(r"D:\Images\Batocera_v41_x86_64_Portable.img.gz"),
+                size: 3_482_109_440,
+                blake3: "8f4e2a19c7b03d551e9a4c28f07b6d11a3e8c45290d1b76f3a8c5e19d2407b3a".into(),
+                sha256: "3d9a81f2c0b74e615a29d804c3f17e6b92a0d4518c7b3e6094f1a2d85c7e3b10".into(),
+                xxh3: "e49a7c103b8f2d51".into(),
+                md5: "6b4e90a1c7d3f285e10b4a9c3d8f2017".into(),
+                crc32: "a7c49e12".into(),
+                error: None,
+            },
+            FileChecksumResult {
+                path: PathBuf::from(r"D:\Archives\Macrocopy_v0.1.0_Portable_x64.zip"),
+                size: 14_820_352,
+                blake3: "1c7d94a8b2e50f36a91d4c82e7b305f1c8a2d94e6b107f3a5c8d2e91b407f6a2".into(),
+                sha256: "9b2f4c81e0a37d65c14b8e29f3a07d56e2c19b48a7f03d65e1c8b4a29f07d35e".into(),
+                xxh3: "9f31d0c84a2b7e65".into(),
+                md5: "d2a7c841f9b03e65a1c48b29e7f03d51".into(),
+                crc32: "3f81b04c".into(),
+                error: None,
+            },
+            FileChecksumResult {
+                path: PathBuf::from(r"D:\Media\ColdHarbor_4K_Master.mov"),
+                size: 4_820_000_000,
+                blake3: "a83f9c02e4b17d9a5c30e8b41d7a2f69c0e5b83a1d4f7c29e6a0b3d85c1f4e72".into(),
+                sha256: "7a1c4e89b2d03f65e8a1c4d9b207f3e6a5c8d1b4e902f7a3c6d8e1b409f2a5c7".into(),
+                xxh3: "c81e4b902f7a3d56".into(),
+                md5: "4e8a1c7b90d23f65c1a48e2b7d03f9a6".into(),
+                crc32: "81d4c9e0".into(),
+                error: None,
+            },
+            FileChecksumResult {
+                path: PathBuf::from(r"D:\Audio\Severance_Score_Master.flac"),
+                size: 412_000_000,
+                blake3: "5e9a2c71d4b08f36a1c5e8b2d704f9a3c6e1b8d407f2a5c9e3b1d6a804f7c2e5".into(),
+                sha256: "2f8c4a19e7b03d56a4c8e1b9d207f3a5c6e8b1d4a902f7c3e5b8d1a409f6c2e7".into(),
+                xxh3: "4b7d9e201a8c5f36".into(),
+                md5: "9c3a7e14b8d02f65e4a1c9b7d208f3a5".into(),
+                crc32: "5c20e7b8".into(),
+                error: None,
+            },
+        ];
+        self.checksum_expected =
+            "8f4e2a19c7b03d551e9a4c28f07b6d11a3e8c45290d1b76f3a8c5e19d2407b3a".into();
+        self.tool_status =
+            Some("Ready — pure-Rust storage engine armed with live GPU telemetry.".into());
 
         // Browse this public repository folder when opening Source Picker in --demo mode
         if let Ok(cwd) = std::env::current_dir() {
@@ -3759,9 +3840,9 @@ impl Render for MacrocopyApp {
                                     .flex_col()
                                     .items_center()
                                     .justify_center()
-                                    .min_w(px(94.0))
+                                    .min_w(px(86.0))
                                     .h_full()
-                                    .px_2p5()
+                                    .px_2()
                                     .gap_1()
                                     .rounded_md()
                                     .cursor_pointer()

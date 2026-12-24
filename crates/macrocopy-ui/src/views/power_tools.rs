@@ -43,7 +43,7 @@ pub fn render_checksums_workspace(
                     this.open_source_picker_for_checksums(cx);
                 }
             }))
-            .child(icon_img("verify", 46.0))
+            .child(icon_img("checksums", 48.0))
             .child(
                 div()
                     .text_sm()
@@ -220,7 +220,7 @@ pub fn render_checksums_workspace(
                         .flex()
                         .items_center()
                         .gap_2p5()
-                        .child(icon_img("verify", 26.0))
+                        .child(icon_img("checksums", 26.0))
                         .child(
                             div()
                                 .flex()
@@ -290,7 +290,7 @@ pub fn render_checksums_workspace(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.export_checksum_manifest(cx);
                                     }))
-                                    .child(icon_img("done", 22.0))
+                                    .child(icon_img("export-manifest", 22.0))
                                     .child(format!("Export .{}", active_kind.extension())),
                             )
                         }),
@@ -498,7 +498,7 @@ pub fn render_image_flasher_workspace(
                         .bg(theme.bg_panel)
                         .border_b_1()
                         .border_color(theme.border)
-                        .child(icon_img("disk-format", 26.0))
+                        .child(icon_img("image-flasher", 26.0))
                         .child(
                             div()
                                 .flex()
@@ -525,15 +525,18 @@ pub fn render_image_flasher_workspace(
                         .gap_2()
                         .children(
                             [
-                                (FlasherMode::WriteImage, "Write Image → Drive"),
-                                (FlasherMode::BackupDrive, "Backup Drive → .img"),
+                                (FlasherMode::WriteImage, "image-flasher", "Write Image → Drive"),
+                                (FlasherMode::BackupDrive, "drive-backup", "Backup Drive → .img"),
                             ]
                             .into_iter()
                             .enumerate()
-                            .map(|(i, (m, lbl))| {
+                            .map(|(i, (m, ic, lbl))| {
                                 let active = app.flasher_mode == m;
                                 div()
                                     .id(("fl-mode", i))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
                                     .px_3p5()
                                     .py_2()
                                     .rounded_md()
@@ -565,6 +568,7 @@ pub fn render_image_flasher_workspace(
                                         this.flasher_armed = false;
                                         cx.notify();
                                     }))
+                                    .child(icon_img(ic, 20.0))
                                     .child(lbl)
                             }),
                         )
@@ -759,7 +763,7 @@ pub fn render_image_flasher_workspace(
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.run_image_flasher(cx);
                                                 }))
-                                                .child(icon_img("play", 22.0))
+                                                .child(icon_img("drive-backup", 22.0))
                                                 .child("Start Drive Backup"),
                                         )
                                     },
@@ -800,7 +804,7 @@ pub fn render_image_flasher_workspace(
                                                         cx.notify();
                                                     }
                                                 }))
-                                                .child(icon_img("disk-format", 22.0))
+                                                .child(icon_img("image-flasher", 22.0))
                                                 .child("Arm Flash..."),
                                         )
                                     },
@@ -848,7 +852,7 @@ pub fn render_image_flasher_workspace(
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.run_image_flasher(cx);
                                                 }))
-                                                .child(icon_img("disk-format", 22.0))
+                                                .child(icon_img("image-flasher", 22.0))
                                                 .child(SharedString::from(format!(
                                                     "Erase & Flash {vol_title}"
                                                 ))),
@@ -980,7 +984,7 @@ pub fn render_flash_test_workspace(
                         .bg(theme.bg_panel)
                         .border_b_1()
                         .border_color(theme.border)
-                        .child(icon_img("verify", 26.0))
+                        .child(icon_img("flash-test", 26.0))
                         .child(
                             div()
                                 .flex()
@@ -1109,7 +1113,7 @@ pub fn render_flash_test_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_flash_test(cx);
                                 }))
-                                .child(icon_img("play", 22.0))
+                                .child(icon_img("flash-test", 22.0))
                                 .child("Start Capacity Test")
                                 .into_any_element()
                         }),
@@ -1375,7 +1379,7 @@ pub fn render_benchmark_workspace(
                                 .flex()
                                 .items_center()
                                 .gap_2p5()
-                                .child(icon_img("play", 26.0))
+                                .child(icon_img("benchmark", 26.0))
                                 .child(
                                     div()
                                         .flex()
@@ -1438,7 +1442,7 @@ pub fn render_benchmark_workspace(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.run_benchmark(cx);
                                 }))
-                                .child(icon_img("play", 22.0))
+                                .child(icon_img("benchmark", 22.0))
                                 .child("Run Benchmark")
                                 .into_any_element()
                         }),

@@ -45,7 +45,7 @@ Drop it onto any folder or USB drive, run it, and stay in complete control of ev
 | **Live Windows-Style Copy Graph** | Automatically expands during transfers to display a smooth GPU-rendered speed curve (MB/s), peak & average throughput, remaining ETA, media profile, and Lumon MDR status indicator. |
 | **On-the-Fly Integrity Verification** | Stream-verify every file with **BLAKE3**, **xxHash3**, or **SHA-256** and retry failed items individually or in batch. |
 | **Self-Contained File & Folder Explorer** | Zero OS-native file dialogs — browse drives with crisp **Papirus Yellow** SVG icons, expandable TreeView, sortable columns (**Name, Type, Size, Modified**), inline folder creation, drag & drop, and automatic hot-plug USB/HDD detection + manual **Reload**. |
-| **Built-In Disk Power Tools** | Native pure-Rust **FastDelete** (multi-threaded parallel shredder), **GUIFormat-style FAT32 Formatter** (> 32 GB up to 2 TB + exFAT/NTFS with hard OS-drive protection), and physical **FATSorter** for retro consoles & legacy audio players. |
+| **Built-In Storage & Checksum Power Tools** | 7 native pure-Rust utilities built right in with zero external dependencies: **FastDelete** (multi-threaded shredder), **Checksum & Manifest Verifier** (single-pass BLAKE3/SHA-256/xxHash3/MD5/CRC32 + `.sha256`/`.blake3`/`.sfv` export), **GUIFormat FAT32 Formatter** (> 32 GB up to 2 TB + exFAT/NTFS), physical **FATSorter**, **Raw Image Flasher & Drive Backup** (`.img`/`.iso`/`.img.gz` + BLAKE3 read-back verify), **Fake Flash / SD Capacity Tester** (H2testw-style), and **Drive Speed Benchmark** (SEQ1M/SEQ128K/RND4K + IOPS). |
 | **Multi-Language & One-Click Reset** | Live switching between **English**, **Português**, and **Español**, portable `macrocopy.toml` settings, and a safe two-step **Reset Application** inside Global Settings. |
 
 ---
@@ -75,11 +75,35 @@ Switch themes live inside **Global Settings** — complete with custom XP/95-sty
 
 ---
 
-## Built-In Disk Power Tools
+## Built-In Storage & Checksum Power Tools
 
-Each disk tool gets its own dedicated full-window workspace right from the top WinRAR-style toolbar — written natively in **pure Rust** with zero external third-party utilities bundled:
+Every power tool gets its own dedicated full-window workspace right from the top WinRAR-style toolbar — written natively in **100% pure Rust** with zero external third-party utilities bundled:
 
 <table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tool-image-flasher.png" alt="Macrocopy Image Flasher & Drive Backup" width="100%" />
+      <br/><strong>Image Flasher &amp; Drive Backup (Rufus DD / Etcher-style)</strong><br/>
+      <sub>Write raw <code>.img</code>, <code>.iso</code>, or streaming <code>.img.gz</code> images with BLAKE3 read-back verification, or clone USB/SD drives to <code>.img</code> / <code>.img.gz</code>.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tool-flash-tester.png" alt="Macrocopy Fake Flash & MicroSD Capacity Tester" width="100%" />
+      <br/><strong>Fake Flash &amp; MicroSD Capacity Tester (H2testw-style)</strong><br/>
+      <sub>Non-destructively writes offset-keyed BLAKE3 XOF blocks into free space &amp; reads them back to expose counterfeit flash drives, then auto-cleans.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tool-benchmark.png" alt="Macrocopy Drive Speed Benchmark" width="100%" />
+      <br/><strong>Drive Speed Benchmark (CrystalDiskMark-inspired)</strong><br/>
+      <sub>Measures Sequential (<code>SEQ1M</code>, <code>SEQ128K</code>) and Random 4K (<code>RND4K</code> + IOPS) read/write throughput with live GPU telemetry.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tool-checksums.png" alt="Macrocopy Checksum & Manifest Verifier" width="100%" />
+      <br/><strong>Checksum &amp; Manifest Verifier</strong><br/>
+      <sub>Single-pass parallel <strong>BLAKE3</strong>, <strong>SHA-256</strong>, <strong>xxHash3-64</strong>, <strong>MD5</strong> &amp; <strong>CRC32 (SFV)</strong> with clipboard compare and <code>.blake3</code>/<code>.sha256</code>/<code>.md5</code>/<code>.sfv</code> export.</sub>
+    </td>
+  </tr>
   <tr>
     <td align="center" width="50%">
       <img src="assets/screenshots/tool-disk-formatter.png" alt="Macrocopy Disk Formatter — FAT32 up to 2 TB" width="100%" />
@@ -152,7 +176,7 @@ You can jump directly into a specific theme or workspace from shortcuts or the c
 
 ```bash
 macrocopy --theme xp              # lumon | xp | mdr
-macrocopy --section formatter     # transfer | fastdelete | formatter | fatsorter
+macrocopy --section flasher       # transfer | fastdelete | checksums | formatter | fatsorter | flasher | flashtest | benchmark
 ```
 
 ---
@@ -161,7 +185,7 @@ macrocopy --section formatter     # transfer | fastdelete | formatter | fatsorte
 
 - **Scheduled Transfers:** Run recurring backups and one-way sync jobs automatically.
 - **Mirror Sync Mode:** Full destination mirroring with an explicit deletion preview before anything is removed.
-- **Checksum Manifests:** Export and verify `.blake3` / `.sha256` verification files.
+- **SMART & Drive Health Summary:** Quick read-only health and temperature check alongside the Benchmark & Flash Tester workspaces.
 
 ---
 

@@ -60,9 +60,13 @@ SHEET_2_ORDER = [
 
 SHEET_3_ORDER = [
     "image-flasher",
+    "drive-backup",
     "flash-test",
     "benchmark",
     "checksums",
+    "export-manifest",
+    "speed-graph",
+    "factory-reset",
 ]
 
 
@@ -190,8 +194,8 @@ def main():
         processed.append("16 sheet-2 icons (32px + 64px)")
 
     if (RAW_DIR / "icons-sheet-3.png").exists():
-        slice_grid_sheet(RAW_DIR / "icons-sheet-3.png", SHEET_3_ORDER, cols=2, rows=2)
-        processed.append("4 sheet-3 power-tool icons (32px + 64px)")
+        slice_grid_sheet(RAW_DIR / "icons-sheet-3.png", SHEET_3_ORDER, cols=4, rows=2)
+        processed.append("8 sheet-3 power-tool icons (32px + 64px)")
 
     # Preview contact sheet rendered from all 32 crisp 64px icons (8x4)
     all_icons = SHEET_1_ORDER + SHEET_2_ORDER

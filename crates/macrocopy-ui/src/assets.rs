@@ -20,7 +20,7 @@ impl EmbeddedAssets {
             "branding/social-preview.png" => Some(include_bytes!(
                 "../../../assets/branding/social-preview.png"
             )),
-            // Crisp 32x32 unified 32-icon XP x Severance UI icon set
+            // Crisp 32x32 unified 40-icon XP x Severance UI icon set
             "icons/copy.png" => Some(include_bytes!("../../../assets/icons/copy.png")),
             "icons/move.png" => Some(include_bytes!("../../../assets/icons/move.png")),
             "icons/sync.png" => Some(include_bytes!("../../../assets/icons/sync.png")),
@@ -63,6 +63,24 @@ impl EmbeddedAssets {
             "icons/about.png" => Some(include_bytes!("../../../assets/icons/about.png")),
             "icons/error.png" => Some(include_bytes!("../../../assets/icons/error.png")),
             "icons/done.png" => Some(include_bytes!("../../../assets/icons/done.png")),
+            "icons/image-flasher.png" => {
+                Some(include_bytes!("../../../assets/icons/image-flasher.png"))
+            }
+            "icons/drive-backup.png" => {
+                Some(include_bytes!("../../../assets/icons/drive-backup.png"))
+            }
+            "icons/flash-test.png" => Some(include_bytes!("../../../assets/icons/flash-test.png")),
+            "icons/benchmark.png" => Some(include_bytes!("../../../assets/icons/benchmark.png")),
+            "icons/checksums.png" => Some(include_bytes!("../../../assets/icons/checksums.png")),
+            "icons/export-manifest.png" => {
+                Some(include_bytes!("../../../assets/icons/export-manifest.png"))
+            }
+            "icons/speed-graph.png" => {
+                Some(include_bytes!("../../../assets/icons/speed-graph.png"))
+            }
+            "icons/factory-reset.png" => {
+                Some(include_bytes!("../../../assets/icons/factory-reset.png"))
+            }
             // Crisp 64x64 hero icons
             "icons/copy-lg.png" => Some(include_bytes!("../../../assets/icons/copy-lg.png")),
             "icons/move-lg.png" => Some(include_bytes!("../../../assets/icons/move-lg.png")),
@@ -118,6 +136,30 @@ impl EmbeddedAssets {
             "icons/about-lg.png" => Some(include_bytes!("../../../assets/icons/about-lg.png")),
             "icons/error-lg.png" => Some(include_bytes!("../../../assets/icons/error-lg.png")),
             "icons/done-lg.png" => Some(include_bytes!("../../../assets/icons/done-lg.png")),
+            "icons/image-flasher-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/image-flasher-lg.png"))
+            }
+            "icons/drive-backup-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/drive-backup-lg.png"))
+            }
+            "icons/flash-test-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/flash-test-lg.png"))
+            }
+            "icons/benchmark-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/benchmark-lg.png"))
+            }
+            "icons/checksums-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/checksums-lg.png"))
+            }
+            "icons/export-manifest-lg.png" => Some(include_bytes!(
+                "../../../assets/icons/export-manifest-lg.png"
+            )),
+            "icons/speed-graph-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/speed-graph-lg.png"))
+            }
+            "icons/factory-reset-lg.png" => {
+                Some(include_bytes!("../../../assets/icons/factory-reset-lg.png"))
+            }
             // Official Papirus Yellow (GPL-3.0) full-color vector SVGs for File Explorer & Files
             "icons/papirus/folder.svg" => {
                 Some(include_bytes!("../../../assets/icons/papirus/folder.svg"))

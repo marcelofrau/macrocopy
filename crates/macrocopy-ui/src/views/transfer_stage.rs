@@ -588,6 +588,9 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                     el.child(
                                         div()
                                             .id("toggle-inline-graph-btn")
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
                                             .px_2()
                                             .py_0p5()
                                             .rounded_sm()
@@ -604,6 +607,7 @@ pub fn render_command_header(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>)
                                                 this.show_inline_graph = !this.show_inline_graph;
                                                 cx.notify();
                                             }))
+                                            .child(icon_img("speed-graph", 15.0))
                                             .child(if app.show_inline_graph {
                                                 "Graph ▴"
                                             } else {

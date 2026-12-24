@@ -144,6 +144,10 @@ SHOTS = [
     ("tool-disk-formatter.png", ["--demo", "--theme", "lumon", "--section", "formatter"], 1.4),
     ("tool-fatsorter.png", ["--demo", "--theme", "lumon", "--section", "fatsorter"], 1.4),
     ("tool-fastdelete.png", ["--demo", "--theme", "lumon", "--section", "fastdelete"], 1.4),
+    ("tool-image-flasher.png", ["--demo", "--theme", "lumon", "--section", "flasher"], 1.4),
+    ("tool-flash-tester.png", ["--demo", "--theme", "lumon", "--section", "flashtest"], 1.4),
+    ("tool-benchmark.png", ["--demo", "--theme", "lumon", "--section", "benchmark"], 1.4),
+    ("tool-checksums.png", ["--demo", "--theme", "lumon", "--section", "checksums"], 1.4),
     ("modal-source-picker.png", ["--demo", "--theme", "lumon", "--modal", "source"], 1.5),
     ("modal-about-zsnes.png", ["--demo", "--theme", "lumon", "--modal", "about"], 1.8),
 ]

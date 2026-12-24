@@ -1552,7 +1552,7 @@ pub fn render_global_settings_modal(
                                                     this.reset_armed = true;
                                                     cx.notify();
                                                 }))
-                                                .child(icon_img("fast-delete", 20.0))
+                                                .child(icon_img("factory-reset", 20.0))
                                                 .child("Reset Application..."),
                                         )
                                     })
@@ -1597,7 +1597,7 @@ pub fn render_global_settings_modal(
                                                         cx.stop_propagation();
                                                         this.reset_application(cx);
                                                     }))
-                                                    .child(icon_img("fast-delete", 20.0))
+                                                    .child(icon_img("factory-reset", 20.0))
                                                     .child("Delete Config & History"),
                                                 "gs-reset-pulse",
                                                 850,
@@ -1959,9 +1959,9 @@ pub fn render_about_modal(app: &MacrocopyApp, cx: &mut Context<MacrocopyApp>) ->
                                 .children(
                                     [
                                         ("Engine", "Rust Double-Buffered Pipeline • NTFS Pre-Alloc • SSD/HDD Auto-Tune"),
-                                        ("Disk Tools", "GUIFormat FAT32 (>32 GB–2 TB) • Physical FATSorter • Parallel FastDelete"),
+                                        ("Disk Tools", "GUIFormat FAT32 • FATSorter • FastDelete • Image Flasher • Flash Tester • Benchmark"),
                                         ("Renderer", "GPUI 0.3 Native GPU (DirectX / Metal / Vulkan) + ZSNES Ripple Canvas"),
-                                        ("Verification", "BLAKE3 • xxHash3 • SHA-256 (on-the-fly source + destination readback)"),
+                                        ("Checksums", "Single-pass BLAKE3 • SHA-256 • xxHash3-64 • MD5 • CRC32 (SFV) + Manifest Export"),
                                         ("Explorer Icons", "Papirus Yellow Icon Theme (GPL-3.0)"),
                                         ("Portable Config", &app.config_path.display().to_string()),
                                     ]
